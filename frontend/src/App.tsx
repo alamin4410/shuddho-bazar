@@ -1,0 +1,95 @@
+import { useEffect } from "react";
+import { BrowserRouter, Link, Route, Routes, useLocation } from "react-router-dom";
+import { MotionConfig } from "framer-motion";
+import { Toaster } from "sonner";
+import { StoreProvider } from "@/context/StoreContext";
+import { Header } from "@/components/Header";
+import { BackButton } from "@/components/BackButton";
+import { Footer } from "@/components/Footer";
+import { CartSheet } from "@/components/CartSheet";
+import { QuickViewDialog } from "@/components/QuickViewDialog";
+import { InvoiceDialog } from "@/components/InvoiceDialog";
+import { HomePage } from "@/pages/HomePage";
+import { ShopPage } from "@/pages/ShopPage";
+import { ProductDetailPage } from "@/pages/ProductDetailPage";
+import { WishlistPage } from "@/pages/WishlistPage";
+import { CartPage } from "@/pages/CartPage";
+import { CheckoutPage } from "@/pages/CheckoutPage";
+import { AccountPage } from "@/pages/AccountPage";
+import { AboutPage } from "@/pages/AboutPage";
+import { ContactPage } from "@/pages/ContactPage";
+
+function ScrollToTop() {
+  const { pathname } = useLocation();
+  useEffect(() => {
+    window.scrollTo(0, 0);
+  }, [pathname]);
+  return null;
+}
+
+function NotFoundPage() {
+  return (
+    <div className="mx-auto max-w-xl px-4 py-20 text-center">
+      <div className="rounded-2xl border border-[#19674D]/75 bg-mint-fine-grid p-8 shadow-sm space-y-4">
+        <p className="font-display text-5xl font-bold text-[#19674D]">৪০৪</p>
+        <h1 className="font-display text-2xl font-bold text-ink">
+          পেজটি খুঁজে পাওয়া যায়নি
+        </h1>
+        <p className="text-sm text-[#2A4D40]">
+          আপনি যে ঠিকানায় যেতে চাচ্ছেন সেটি পরিবর্তন হয়েছে অথবা পাওয়া যায়নি।
+        </p>
+        <div className="flex flex-wrap justify-center gap-3 pt-2">
+          <Link
+            to="/"
+            className="inline-flex h-10 items-center justify-center rounded-full bg-[#0D3326] px-6 text-sm font-bold text-white hover:bg-[#19674D] transition-colors"
+          >
+            হোমে ফিরুন
+          </Link>
+          <Link
+            to="/shop"
+            className="inline-flex h-10 items-center justify-center rounded-full border border-[#19674D]/75 bg-mint-fine-grid-soft px-6 text-sm font-bold text-ink hover:bg-[#C1E1D6] transition-colors"
+          >
+            সকল পণ্য দেখুন
+          </Link>
+        </div>
+      </div>
+    </div>
+  );
+}
+
+export function App() {
+  return (
+    <BrowserRouter>
+      <MotionConfig reducedMotion="user">
+        <StoreProvider>
+          <ScrollToTop />
+          <div className="flex min-h-screen flex-col text-ink">
+            <Header />
+            <main className="flex-1">
+              <BackButton />
+              <Routes>
+                <Route path="/" element={<HomePage />} />
+                <Route path="/shop" element={<ShopPage />} />
+                <Route path="/product/:id" element={<ProductDetailPage />} />
+                <Route path="/wishlist" element={<WishlistPage />} />
+                <Route path="/cart" element={<CartPage />} />
+                <Route path="/checkout" element={<CheckoutPage />} />
+                <Route path="/account" element={<AccountPage />} />
+                <Route path="/about" element={<AboutPage />} />
+                <Route path="/contact" element={<ContactPage />} />
+                <Route path="*" element={<NotFoundPage />} />
+              </Routes>
+            </main>
+            <Footer />
+            <CartSheet />
+            <QuickViewDialog />
+            <InvoiceDialog />
+          </div>
+          <Toaster position="bottom-right" richColors />
+        </StoreProvider>
+      </MotionConfig>
+    </BrowserRouter>
+  );
+}
+
+export default App;
