@@ -1,4 +1,4 @@
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { motion } from "framer-motion";
 import {
   Award,
@@ -24,11 +24,18 @@ import {
 } from "lucide-react";
 import { toast } from "sonner";
 import { type Order, type OrderStatus, useStore } from "@/context/StoreContext";
-import { formatBDT, toBengaliNumber } from "@/lib/utils";
+import { formatBDT, isValidBdPhone, isValidEmail, normalizeBdPhone, toBengaliNumber } from "@/lib/utils";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/Tabs";
 import { Button } from "@/components/ui/Button";
 import { Input } from "@/components/ui/Input";
 import { Badge } from "@/components/ui/Badge";
+
+interface GeoDataset {
+  divisions: Array<{ id: string; name: string; bn: string }>;
+  districts: Array<{ id: string; division_id: string; name: string; bn: string }>;
+  upazilas: Array<{ id: string; district_id: string; name: string; bn: string }>;
+  unions: Array<{ id: string; upazila_id: string; name: string; bn: string }>;
+}
 
 const STATUS_FILTERS: Array<"সব" | OrderStatus> = [
   "সব",
@@ -54,6 +61,7 @@ export function AccountPage() {
     setInvoiceOrder,
     reorderOrder,
     cancelOrder,
+    syncOrder,
     updateProfile,
     saveAddress,
     deleteAddress,
@@ -65,6 +73,7 @@ export function AccountPage() {
   const [orderSearch, setOrderSearch] = useState("");
   const [trackId, setTrackId] = useState(orders[0]?.id || "ORD-1042");
   const [copiedTracking, setCopiedTracking] = useState(false);
+  const [cancellingId, setCancellingId] = useState<string | null>(null);
 
   // Profile edit state
   const [editingProfile, setEditingProfile] = useState(false);
@@ -77,6 +86,40 @@ export function AccountPage() {
   const [addrLabel, setAddrLabel] = useState<"বাসা" | "অফিস" | "অন্যান্য">("বাসা");
   const [addrStreet, setAddrStreet] = useState("");
   const [addrArea, setAddrArea] = useState<"dhaka" | "outside">("dhaka");
+  const [geo, setGeo] = useState<GeoDataset | null>(null);
+  const [addrDivisionId, setAddrDivisionId] = useState("6");
+  const [addrDistrictId, setAddrDistrictId] = useState("47");
+  const [addrUpazilaId, setAddrUpazilaId] = useState("");
+  const [addrUnionId, setAddrUnionId] = useState("");
+
+  useEffect(() => {
+    if (!showNewAddress || geo) return;
+    let cancelled = false;
+    fetch("/data/bd-locations.json")
+      .then((res) => (res.ok ? res.json() : null))
+      .then((data: GeoDataset | null) => {
+        if (!cancelled && data && Array.isArray(data.divisions)) {
+          setGeo(data);
+        }
+      })
+      .catch(() => {});
+    return () => {
+      cancelled = true;
+    };
+  }, [showNewAddress, geo]);
+
+  const addrDistricts = useMemo(
+    () => (geo && addrDivisionId ? geo.districts.filter((d) => d.division_id === addrDivisionId) : []),
+    [geo, addrDivisionId],
+  );
+  const addrUpazilas = useMemo(
+    () => (geo && addrDistrictId ? geo.upazilas.filter((u) => u.district_id === addrDistrictId) : []),
+    [geo, addrDistrictId],
+  );
+  const addrUnions = useMemo(
+    () => (geo && addrUpazilaId ? geo.unions.filter((un) => un.upazila_id === addrUpazilaId) : []),
+    [geo, addrUpazilaId],
+  );
 
   const totalSpent = useMemo(
     () =>
@@ -102,17 +145,61 @@ export function AccountPage() {
     (o) => o.id.toLowerCase() === trackId.trim().toLowerCase(),
   );
 
+  useEffect(() => {
+    if (activeTab !== "track") return;
+    const trimmed = trackId.trim().toUpperCase();
+    if (!/^ORD-\d{4,}$/.test(trimmed)) return;
+
+    const localMatch = orders.find((o) => o.id.toUpperCase() === trimmed);
+    const phoneForLookup = normalizeBdPhone(localMatch?.customer.phone || profile.phone);
+    if (!phoneForLookup) return;
+
+    const controller = new AbortController();
+    const timer = setTimeout(async () => {
+      try {
+        const res = await fetch(
+          `/api/orders/${encodeURIComponent(trimmed)}?phone=${encodeURIComponent(phoneForLookup)}`,
+          { signal: controller.signal },
+        );
+        const contentType = res.headers.get("content-type") || "";
+        if (!contentType.includes("application/json")) return;
+        const data = await res.json();
+        if (data?.offline === true) return;
+        if (res.ok && data && typeof data.id === "string") {
+          syncOrder(data as Order);
+        }
+      } catch {
+        // Ignore offline/abort errors when syncing tracked order
+      }
+    }, 150);
+
+    return () => {
+      clearTimeout(timer);
+      controller.abort();
+    };
+  }, [activeTab, trackId, profile.phone]);
+
   const handleReorder = (order: Order) => {
     const count = reorderOrder(order.id);
     if (count > 0) {
       toast.success(`${order.id}-এর ${toBengaliNumber(count)}টি পণ্য কার্টে যোগ হয়েছে`);
+    } else {
+      toast.error("দুঃখিত, এই অর্ডারের পণ্যগুলো বর্তমানে স্টকে নেই");
     }
   };
 
-  const handleCancelOrder = (order: Order) => {
-    const ok = cancelOrder(order.id);
-    if (ok) {
-      toast.info(`অর্ডার ${order.id} বাতিল করা হয়েছে`);
+  const handleCancelOrder = async (order: Order) => {
+    if (cancellingId === order.id) return;
+    setCancellingId(order.id);
+    try {
+      const ok = await cancelOrder(order.id);
+      if (ok) {
+        toast.info(`অর্ডার ${order.id} বাতিল করা হয়েছে`);
+      } else {
+        toast.error("অর্ডার বাতিল করা সম্ভব হয়নি");
+      }
+    } finally {
+      setCancellingId((prev) => (prev === order.id ? null : prev));
     }
   };
 
@@ -134,14 +221,20 @@ export function AccountPage() {
 
   const handleSaveProfile = (e: React.FormEvent) => {
     e.preventDefault();
-    if (!nameInput.trim() || !phoneInput.trim()) {
-      toast.error("অনুগ্রহ করে নাম এবং মোবাইল নম্বর লিখুন");
+    const trimmedName = nameInput.trim();
+    const trimmedEmail = emailInput.trim();
+    if (!trimmedName || trimmedName.length > 120 || !isValidBdPhone(phoneInput)) {
+      toast.error("অনুগ্রহ করে নাম এবং সঠিক মোবাইল নম্বর লিখুন");
+      return;
+    }
+    if (trimmedEmail && (trimmedEmail.length > 160 || !isValidEmail(trimmedEmail))) {
+      toast.error("অনুগ্রহ করে একটি সঠিক ইমেইল ঠিকানা লিখুন");
       return;
     }
     updateProfile({
-      name: nameInput.trim(),
+      name: trimmedName,
       phone: phoneInput.trim(),
-      email: emailInput.trim(),
+      email: trimmedEmail,
     });
     setEditingProfile(false);
     toast.success("গ্রাহক প্রোফাইল সফলভাবে আপডেট হয়েছে");
@@ -149,17 +242,76 @@ export function AccountPage() {
 
   const handleAddAddress = (e: React.FormEvent) => {
     e.preventDefault();
-    if (!addrStreet.trim()) {
+    const streetTrimmed = addrStreet.trim();
+    if (!streetTrimmed) {
       toast.error("অনুগ্রহ করে বিস্তারিত ঠিকানা লিখুন");
       return;
     }
+
+    let resolvedDivisionId = addrDivisionId;
+    let resolvedDistrictId = addrDistrictId;
+    let resolvedUpazilaId = addrUpazilaId;
+    let resolvedUnionId = addrUnionId;
+
+    if (geo && (!resolvedDistrictId || !resolvedDivisionId)) {
+      const lowerStreet = streetTrimmed.toLowerCase();
+      const matchedDistrict = geo.districts.find(
+        (d) =>
+          streetTrimmed.includes(d.bn) ||
+          lowerStreet.includes(d.name.toLowerCase()),
+      );
+      if (matchedDistrict) {
+        resolvedDistrictId = matchedDistrict.id;
+        resolvedDivisionId = matchedDistrict.division_id;
+      } else if (addrArea === "dhaka") {
+        resolvedDivisionId = "6";
+        resolvedDistrictId = "47";
+      }
+    }
+
+    if (geo && resolvedDistrictId && !resolvedUpazilaId) {
+      const lowerStreet = streetTrimmed.toLowerCase();
+      const matchedUpazila = geo.upazilas.find(
+        (u) =>
+          u.district_id === resolvedDistrictId &&
+          (streetTrimmed.includes(u.bn) || lowerStreet.includes(u.name.toLowerCase())),
+      );
+      if (matchedUpazila) {
+        resolvedUpazilaId = matchedUpazila.id;
+      }
+    }
+
+    const selDiv = geo?.divisions.find((d) => d.id === resolvedDivisionId);
+    const selDist = geo?.districts.find((d) => d.id === resolvedDistrictId);
+    const selUpz = geo?.upazilas.find((u) => u.id === resolvedUpazilaId);
+    const selUnion = geo?.unions.find((un) => un.id === resolvedUnionId);
+
+    const syncedArea: "dhaka" | "outside" = selDist
+      ? selDist.name.toLowerCase() === "dhaka"
+        ? "dhaka"
+        : "outside"
+      : addrArea;
+
     saveAddress({
       label: addrLabel,
-      street: addrStreet.trim(),
-      area: addrArea,
+      street: streetTrimmed,
+      divisionId: resolvedDivisionId || undefined,
+      districtId: resolvedDistrictId || undefined,
+      upazilaId: resolvedUpazilaId || undefined,
+      unionId: resolvedUnionId || undefined,
+      divisionBn: selDiv?.bn,
+      districtBn: selDist?.bn,
+      upazilaBn: selUpz?.bn,
+      unionBn: selUnion?.bn,
+      area: syncedArea,
       isDefault: addresses.length === 0,
     });
     setAddrStreet("");
+    setAddrDivisionId("6");
+    setAddrDistrictId("47");
+    setAddrUpazilaId("");
+    setAddrUnionId("");
+    setAddrArea("dhaka");
     setShowNewAddress(false);
     toast.success("নতুন ঠিকানা সংরক্ষণ করা হয়েছে");
   };
@@ -222,15 +374,15 @@ export function AccountPage() {
 
       <Tabs value={activeTab} onValueChange={setActiveTab} className="mt-8">
         <TabsList>
-          <TabsTrigger value="orders">
+          <TabsTrigger value="orders" className="min-h-[44px]">
             <Package className="mr-1.5 h-4 w-4" />
             অর্ডার ইতিহাস ({toBengaliNumber(orders.length)})
           </TabsTrigger>
-          <TabsTrigger value="track">
+          <TabsTrigger value="track" className="min-h-[44px]">
             <Search className="mr-1.5 h-4 w-4" />
             অর্ডার ট্র্যাকিং
           </TabsTrigger>
-          <TabsTrigger value="profile">
+          <TabsTrigger value="profile" className="min-h-[44px]">
             <User className="mr-1.5 h-4 w-4" />
             প্রোফাইল ও ঠিকানা
           </TabsTrigger>
@@ -238,6 +390,7 @@ export function AccountPage() {
 
         {/* TAB 1: ORDER HISTORY */}
         <TabsContent value="orders" className="space-y-6">
+          <h2 className="sr-only">অর্ডার ইতিহাস</h2>
           {/* 3 KPI Summary Cards */}
           <div className="grid grid-cols-1 gap-4 sm:grid-cols-3">
             <motion.div
@@ -296,7 +449,7 @@ export function AccountPage() {
                     key={st}
                     type="button"
                     onClick={() => setStatusFilter(st)}
-                    className={`rounded-full border px-3 py-1 text-xs font-bold transition-colors ${
+                    className={`min-h-[44px] min-w-[44px] rounded-full border px-3 py-1 text-xs font-bold transition-colors ${
                       active
                         ? "border-[#0D3326] bg-[#0D3326] text-white"
                         : "border-[#19674D]/50 bg-mint-fine-grid text-ink hover:bg-[#C1E1D6]"
@@ -310,10 +463,11 @@ export function AccountPage() {
             <div className="relative w-full sm:w-64">
               <Search className="pointer-events-none absolute left-3 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-[#2A4D40]" />
               <Input
+                aria-label="অর্ডার বা পণ্য খুঁজুন"
                 value={orderSearch}
                 onChange={(e) => setOrderSearch(e.target.value)}
                 placeholder="অর্ডার বা পণ্য খুঁজুন..."
-                className="h-9 pl-8 text-xs"
+                className="h-11 pl-8 text-xs"
               />
             </div>
           </div>
@@ -348,6 +502,7 @@ export function AccountPage() {
                         size="sm"
                         variant="outline"
                         onClick={() => handleTrackFromHistory(order.id)}
+                        className="min-h-[44px]"
                       >
                         <Truck className="h-3.5 w-3.5" />
                         <span>ট্র্যাক</span>
@@ -356,6 +511,7 @@ export function AccountPage() {
                         size="sm"
                         variant="outline"
                         onClick={() => setInvoiceOrder(order)}
+                        className="min-h-[44px]"
                       >
                         <FileText className="h-3.5 w-3.5" />
                         <span>চালানপত্র</span>
@@ -364,6 +520,7 @@ export function AccountPage() {
                         <Button
                           size="sm"
                           onClick={() => handleReorder(order)}
+                          className="min-h-[44px]"
                         >
                           <RotateCcw className="h-3.5 w-3.5" />
                           <span>পুনরায় অর্ডার</span>
@@ -373,11 +530,12 @@ export function AccountPage() {
                         <Button
                           size="sm"
                           variant="outline"
+                          disabled={cancellingId === order.id}
                           onClick={() => handleCancelOrder(order)}
-                          className="border-red-700/40 text-red-800 hover:bg-red-50"
+                          className="min-h-[44px] border-red-700/40 text-red-800 hover:bg-red-50"
                         >
                           <XCircle className="h-3.5 w-3.5" />
-                          <span>বাতিল</span>
+                          <span>{cancellingId === order.id ? "বাতিল হচ্ছে..." : "বাতিল"}</span>
                         </Button>
                       )}
                     </div>
@@ -423,17 +581,19 @@ export function AccountPage() {
 
         {/* TAB 2: ORDER TRACKING */}
         <TabsContent value="track">
+          <h2 className="sr-only">অর্ডার ট্র্যাকিং</h2>
           <div className="rounded-xl border border-[#19674D]/75 bg-mint-fine-grid p-6 space-y-6 shadow-sm">
             <div className="flex flex-col gap-3 sm:flex-row sm:items-end sm:justify-between">
               <div className="space-y-2 flex-1 max-w-md">
-                <h2 className="font-display text-lg font-bold text-ink">
+                <label htmlFor="account-track-id" className="block font-display text-lg font-bold text-ink">
                   অর্ডার নম্বর দিয়ে লাইভ ট্র্যাকিং
-                </h2>
+                </label>
                 <Input
+                  id="account-track-id"
                   value={trackId}
                   onChange={(e) => setTrackId(e.target.value)}
                   placeholder="যেমন: ORD-1042"
-                  className="border-[#19674D]/35 bg-white/70 focus-visible:ring-[#19674D]"
+                  className="min-h-[44px] border-[#19674D]/35 bg-white/70 focus-visible:ring-[#19674D]"
                 />
               </div>
               <div className="flex flex-wrap gap-1.5">
@@ -442,7 +602,7 @@ export function AccountPage() {
                     key={o.id}
                     type="button"
                     onClick={() => setTrackId(o.id)}
-                    className={`rounded-full border px-3 py-1 text-xs font-bold transition-colors ${
+                    className={`min-h-[44px] min-w-[44px] rounded-full border px-3 py-1 text-xs font-bold transition-colors ${
                       trackId.trim().toLowerCase() === o.id.toLowerCase()
                         ? "border-[#0D3326] bg-[#0D3326] text-white"
                         : "border-[#19674D]/50 bg-mint-fine-grid-soft text-ink hover:bg-[#C1E1D6]"
@@ -484,7 +644,7 @@ export function AccountPage() {
                                     isCompleted
                                       ? "bg-[#0D3326] text-white"
                                       : isCurrent
-                                        ? "bg-[#C1E1D6] text-[#0D3326] ring-2 ring-[#19674D] animate-pulse"
+                                        ? "bg-[#C1E1D6] text-[#0D3326] ring-2 ring-[#19674D] motion-safe:animate-pulse"
                                         : "bg-stone-200 text-ink-muted"
                                   }`}
                                 >
@@ -539,7 +699,7 @@ export function AccountPage() {
                                 trackedOrder.trackingCode || `SF-${trackedOrder.id}`,
                               )
                             }
-                            className="inline-flex items-center gap-1 text-xs font-bold text-forest hover:underline"
+                            className="inline-flex min-h-[44px] min-w-[44px] items-center justify-center gap-1 px-2 text-xs font-bold text-forest hover:underline"
                           >
                             {copiedTracking ? (
                               <Check className="h-3.5 w-3.5" />
@@ -555,7 +715,7 @@ export function AccountPage() {
                           )}`}
                           target="_blank"
                           rel="noopener noreferrer"
-                          className="inline-flex items-center gap-1.5 text-xs font-bold text-[#19674D] hover:underline"
+                          className="inline-flex min-h-[44px] items-center gap-1.5 text-xs font-bold text-[#19674D] hover:underline"
                         >
                           <MessageCircle className="h-3.5 w-3.5" />
                           <span>ডেলিভারি সাপোর্টে WhatsApp করুন</span>
@@ -591,6 +751,7 @@ export function AccountPage() {
               <Button
                 variant="outline"
                 size="sm"
+                className="min-h-[44px]"
                 onClick={() => {
                   setNameInput(profile.name);
                   setPhoneInput(profile.phone);
@@ -604,33 +765,45 @@ export function AccountPage() {
             </div>
 
             {editingProfile ? (
-              <form onSubmit={handleSaveProfile} className="mt-5 grid grid-cols-1 gap-4 sm:grid-cols-3">
+              <form onSubmit={handleSaveProfile} noValidate className="mt-5 grid grid-cols-1 gap-4 sm:grid-cols-3">
                 <div className="space-y-1.5">
-                  <label className="text-xs font-bold text-ink">পূর্ণ নাম *</label>
+                  <label htmlFor="account-profile-name" className="text-xs font-bold text-ink">
+                    পূর্ণ নাম *
+                  </label>
                   <Input
+                    id="account-profile-name"
                     value={nameInput}
                     onChange={(e) => setNameInput(e.target.value)}
+                    className="min-h-[44px]"
                     required
                   />
                 </div>
                 <div className="space-y-1.5">
-                  <label className="text-xs font-bold text-ink">মোবাইল নম্বর *</label>
+                  <label htmlFor="account-profile-phone" className="text-xs font-bold text-ink">
+                    মোবাইল নম্বর *
+                  </label>
                   <Input
+                    id="account-profile-phone"
                     value={phoneInput}
                     onChange={(e) => setPhoneInput(e.target.value)}
+                    className="min-h-[44px]"
                     required
                   />
                 </div>
                 <div className="space-y-1.5">
-                  <label className="text-xs font-bold text-ink">ইমেইল</label>
+                  <label htmlFor="account-profile-email" className="text-xs font-bold text-ink">
+                    ইমেইল
+                  </label>
                   <Input
+                    id="account-profile-email"
                     type="email"
                     value={emailInput}
                     onChange={(e) => setEmailInput(e.target.value)}
+                    className="min-h-[44px]"
                   />
                 </div>
                 <div className="sm:col-span-3 flex justify-end">
-                  <Button type="submit">প্রোফাইল সেভ করুন</Button>
+                  <Button type="submit" className="min-h-[44px]">প্রোফাইল সেভ করুন</Button>
                 </div>
               </form>
             ) : (
@@ -666,6 +839,7 @@ export function AccountPage() {
               <Button
                 size="sm"
                 variant="outline"
+                className="min-h-[44px]"
                 onClick={() => setShowNewAddress((v) => !v)}
               >
                 <Plus className="h-3.5 w-3.5" />
@@ -684,7 +858,7 @@ export function AccountPage() {
                       key={lbl}
                       type="button"
                       onClick={() => setAddrLabel(lbl)}
-                      className={`rounded-full border px-3 py-1 text-xs font-bold ${
+                      className={`min-h-[44px] min-w-[44px] rounded-full border px-3 py-1 text-xs font-bold ${
                         addrLabel === lbl
                           ? "border-[#0D3326] bg-[#0D3326] text-white"
                           : "border-[#19674D]/50 bg-white text-ink"
@@ -694,22 +868,118 @@ export function AccountPage() {
                     </button>
                   ))}
                   <select
+                    aria-label="ডেলিভারি এলাকা"
                     value={addrArea}
-                    onChange={(e) => setAddrArea(e.target.value as "dhaka" | "outside")}
-                    className="rounded-full border border-[#19674D]/50 bg-white px-3 py-1 text-xs font-bold text-ink"
+                    onChange={(e) => {
+                      const nextArea = e.target.value as "dhaka" | "outside";
+                      setAddrArea(nextArea);
+                      if (nextArea === "dhaka") {
+                        setAddrDivisionId("6");
+                        setAddrDistrictId("47");
+                        setAddrUpazilaId("");
+                        setAddrUnionId("");
+                      } else if (addrDistrictId === "47") {
+                        setAddrDivisionId("");
+                        setAddrDistrictId("");
+                        setAddrUpazilaId("");
+                        setAddrUnionId("");
+                      }
+                    }}
+                    className="min-h-[44px] rounded-full border border-[#19674D]/50 bg-white px-3 py-1 text-xs font-bold text-ink"
                   >
                     <option value="dhaka">ঢাকার ভেতরে</option>
                     <option value="outside">ঢাকার বাইরে</option>
                   </select>
                 </div>
+                {geo && (
+                  <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
+                    <select
+                      aria-label="বিভাগ"
+                      value={addrDivisionId}
+                      onChange={(e) => {
+                        setAddrDivisionId(e.target.value);
+                        setAddrDistrictId("");
+                        setAddrUpazilaId("");
+                        setAddrUnionId("");
+                      }}
+                      className="min-h-[44px] w-full rounded-lg border border-[#19674D]/50 bg-white px-3 text-xs font-semibold text-ink"
+                    >
+                      <option value="">বিভাগ নির্বাচন করুন (ঐচ্ছিক)</option>
+                      {geo.divisions.map((d) => (
+                        <option key={d.id} value={d.id}>
+                          {d.bn} বিভাগ
+                        </option>
+                      ))}
+                    </select>
+                    <select
+                      aria-label="জেলা"
+                      value={addrDistrictId}
+                      disabled={!addrDivisionId}
+                      onChange={(e) => {
+                        const distId = e.target.value;
+                        setAddrDistrictId(distId);
+                        setAddrUpazilaId("");
+                        setAddrUnionId("");
+                        const dist = geo.districts.find((d) => d.id === distId);
+                        if (dist) {
+                          setAddrArea(dist.name.toLowerCase() === "dhaka" ? "dhaka" : "outside");
+                        }
+                      }}
+                      className="min-h-[44px] w-full rounded-lg border border-[#19674D]/50 bg-white px-3 text-xs font-semibold text-ink disabled:opacity-60"
+                    >
+                      <option value="">জেলা নির্বাচন করুন</option>
+                      {addrDistricts.map((d) => (
+                        <option key={d.id} value={d.id}>
+                          {d.bn}
+                        </option>
+                      ))}
+                    </select>
+                    <select
+                      aria-label="থানা বা উপজেলা"
+                      value={addrUpazilaId}
+                      disabled={!addrDistrictId}
+                      onChange={(e) => {
+                        setAddrUpazilaId(e.target.value);
+                        setAddrUnionId("");
+                      }}
+                      className="min-h-[44px] w-full rounded-lg border border-[#19674D]/50 bg-white px-3 text-xs font-semibold text-ink disabled:opacity-60"
+                    >
+                      <option value="">থানা / উপজেলা (ঐচ্ছিক)</option>
+                      {addrUpazilas.map((u) => (
+                        <option key={u.id} value={u.id}>
+                          {u.bn}
+                        </option>
+                      ))}
+                    </select>
+                    <select
+                      aria-label="ইউনিয়ন"
+                      value={addrUnionId}
+                      disabled={!addrUpazilaId || addrUnions.length === 0}
+                      onChange={(e) => setAddrUnionId(e.target.value)}
+                      className="min-h-[44px] w-full rounded-lg border border-[#19674D]/50 bg-white px-3 text-xs font-semibold text-ink disabled:opacity-60"
+                    >
+                      <option value="">ইউনিয়ন / এলাকা (ঐচ্ছিক)</option>
+                      {addrUnions.map((un) => (
+                        <option key={un.id} value={un.id}>
+                          {un.bn}
+                        </option>
+                      ))}
+                    </select>
+                  </div>
+                )}
+                <label htmlFor="account-new-address-street" className="sr-only">
+                  বিস্তারিত ঠিকানা
+                </label>
                 <Input
+                  id="account-new-address-street"
                   value={addrStreet}
                   onChange={(e) => setAddrStreet(e.target.value)}
                   placeholder="বাড়ি, রোড, এলাকা ও জেলা লিখুন..."
+                  className="min-h-[44px]"
                   required
                 />
                 <div className="flex justify-end">
-                  <Button type="submit" size="sm">
+                  <Button type="submit" size="sm" className="min-h-[44px]">
                     ঠিকানা সংরক্ষণ করুন
                   </Button>
                 </div>
@@ -740,7 +1010,7 @@ export function AccountPage() {
                           setDefaultAddress(addr.id);
                           toast.success("ডিফল্ট ঠিকানা পরিবর্তন করা হয়েছে");
                         }}
-                        className="text-xs font-bold text-forest hover:underline"
+                        className="inline-flex min-h-[44px] min-w-[44px] items-center justify-center px-2 text-xs font-bold text-forest hover:underline"
                       >
                         ডিফল্ট করুন
                       </button>
@@ -756,7 +1026,7 @@ export function AccountPage() {
                           deleteAddress(addr.id);
                           toast.info("ঠিকানা মুছে ফেলা হয়েছে");
                         }}
-                        className="inline-flex items-center gap-1 text-red-700 hover:underline"
+                        className="inline-flex min-h-[44px] min-w-[44px] items-center justify-center gap-1 px-2 text-red-700 hover:underline"
                       >
                         <Trash2 className="h-3 w-3" />
                         <span>মুছুন</span>

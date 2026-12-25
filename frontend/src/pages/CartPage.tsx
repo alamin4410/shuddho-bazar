@@ -1,7 +1,6 @@
 import { useState } from "react";
 import { Link } from "react-router-dom";
 import { Minus, Plus, ShoppingBag, Tag, Trash2, Truck, X } from "lucide-react";
-import { PRODUCTS } from "@/data/products";
 import { getVariantPrice, useStore } from "@/context/StoreContext";
 import { formatBDT, toBengaliNumber } from "@/lib/utils";
 import { Button } from "@/components/ui/Button";
@@ -9,12 +8,15 @@ import { Input } from "@/components/ui/Input";
 
 export function CartPage() {
   const {
+    products,
     cart,
     updateQuantity,
     removeFromCart,
     subtotal,
     discount,
     appliedCoupon,
+    appliedCouponRule,
+    couponLoading,
     applyCoupon,
     removeCoupon,
     getShippingFee,
@@ -23,18 +25,22 @@ export function CartPage() {
   const [couponInput, setCouponInput] = useState("");
   const [couponMsg, setCouponMsg] = useState<{ ok: boolean; text: string } | null>(null);
 
+  const netSubtotal = Math.max(0, subtotal - discount);
   const shipping = getShippingFee("dhaka");
-  const total = Math.max(0, subtotal - discount + shipping);
+  const total = Math.max(0, netSubtotal + shipping);
   const FREE_SHIPPING_THRESHOLD = 1500;
-  const isFreeShipping = appliedCoupon === "FREEDEL" || subtotal >= FREE_SHIPPING_THRESHOLD;
-  const remainingForFreeShipping = Math.max(0, FREE_SHIPPING_THRESHOLD - subtotal);
+  const isFreeByCoupon = appliedCouponRule?.type === "free_shipping";
+  const isFreeByThreshold = netSubtotal >= FREE_SHIPPING_THRESHOLD;
+  const isFreeShipping = isFreeByCoupon || isFreeByThreshold;
+  const remainingForFreeShipping = Math.max(0, FREE_SHIPPING_THRESHOLD - netSubtotal);
   const freeShippingPercent = isFreeShipping
     ? 100
-    : Math.min(100, Math.round((subtotal / FREE_SHIPPING_THRESHOLD) * 100));
+    : Math.min(100, Math.round((netSubtotal / FREE_SHIPPING_THRESHOLD) * 100));
 
-  const handleApplyCoupon = (e: React.FormEvent) => {
+  const handleApplyCoupon = async (e: React.FormEvent) => {
     e.preventDefault();
-    const res = applyCoupon(couponInput);
+    if (couponLoading) return;
+    const res = await applyCoupon(couponInput);
     setCouponMsg({ ok: res.ok, text: res.message });
     if (res.ok) setCouponInput("");
   };
@@ -61,7 +67,7 @@ export function CartPage() {
           </p>
           <Link
             to="/shop"
-            className="mt-6 inline-flex h-10 items-center justify-center rounded-md bg-forest px-6 text-sm font-medium text-paper hover:bg-forest-light transition-colors"
+            className="mt-6 inline-flex min-h-[44px] items-center justify-center rounded-md bg-forest px-6 text-sm font-medium text-paper hover:bg-forest-light transition-colors"
           >
             দোকানে যান
           </Link>
@@ -72,7 +78,7 @@ export function CartPage() {
             <div className="overflow-hidden rounded-lg border border-[#19674D]/75 bg-mint-fine-grid">
               <ul className="divide-y divide-stone-border">
                 {cart.map((item) => {
-                  const product = PRODUCTS.find((p) => p.id === item.productId);
+                  const product = products.find((p) => p.id === item.productId);
                   if (!product) return null;
                   const unitPrice = getVariantPrice(product, item.variantLabel);
                   return (
@@ -91,7 +97,7 @@ export function CartPage() {
                         <div>
                           <Link
                             to={`/product/${product.id}`}
-                            className="font-display text-base font-semibold text-ink hover:text-forest"
+                            className="inline-flex min-h-[44px] items-center font-display text-base font-semibold text-ink hover:text-forest"
                           >
                             {product.name}
                           </Link>
@@ -105,14 +111,14 @@ export function CartPage() {
                       </div>
 
                       <div className="flex items-center justify-between gap-4 sm:justify-end">
-                        <div className="inline-flex h-9 items-center rounded-md border border-[#19674D]/75 bg-mint-fine-grid-soft">
+                        <div className="inline-flex items-center rounded-md border border-[#19674D]/75 bg-mint-fine-grid-soft">
                           <button
                             type="button"
                             aria-label="পরিমাণ কমান"
                             onClick={() =>
                               updateQuantity(item.productId, item.variantLabel, item.quantity - 1)
                             }
-                            className="px-2.5 text-ink hover:text-forest"
+                            className="inline-flex min-h-[44px] min-w-[44px] items-center justify-center text-ink hover:text-forest"
                           >
                             <Minus className="h-3.5 w-3.5" />
                           </button>
@@ -123,9 +129,13 @@ export function CartPage() {
                             type="button"
                             aria-label="পরিমাণ বাড়ান"
                             onClick={() =>
-                              updateQuantity(item.productId, item.variantLabel, item.quantity + 1)
+                              updateQuantity(
+                                item.productId,
+                                item.variantLabel,
+                                Math.min(999, item.quantity + 1),
+                              )
                             }
-                            className="px-2.5 text-ink hover:text-forest"
+                            className="inline-flex min-h-[44px] min-w-[44px] items-center justify-center text-ink hover:text-forest"
                           >
                             <Plus className="h-3.5 w-3.5" />
                           </button>
@@ -139,7 +149,7 @@ export function CartPage() {
                           type="button"
                           aria-label="পণ্য সরান"
                           onClick={() => removeFromCart(item.productId, item.variantLabel)}
-                          className="rounded-md p-1.5 text-ink-muted hover:bg-surface hover:text-ochre transition-colors"
+                          className="inline-flex min-h-[44px] min-w-[44px] items-center justify-center rounded-md text-ink-muted hover:bg-surface hover:text-ochre transition-colors"
                         >
                           <Trash2 className="h-4 w-4" />
                         </button>
@@ -159,7 +169,11 @@ export function CartPage() {
               <div className="rounded-xl border border-[#19674D]/40 bg-paper px-3.5 py-3">
                 <div className="flex items-center gap-2 text-xs font-semibold text-[#0D3326]">
                   <Truck className="h-4 w-4 shrink-0 text-[#19674D]" />
-                  {isFreeShipping ? (
+                  {isFreeByCoupon ? (
+                    <span className="text-[#19674D]">
+                      কুপনের মাধ্যমে ফ্রি ডেলিভারি আনলক হয়েছে ✓
+                    </span>
+                  ) : isFreeByThreshold ? (
                     <span className="text-[#19674D]">
                       অভিনন্দন! আপনি ফ্রি ডেলিভারি পেয়েছেন ✓
                     </span>
@@ -189,17 +203,24 @@ export function CartPage() {
               </div>
 
               <form onSubmit={handleApplyCoupon} className="space-y-2">
-                <label className="block text-xs font-medium text-ink-muted">
+                <label htmlFor="cart-coupon-input" className="block text-xs font-medium text-ink-muted">
                   কুপন কোড (SHUDDHO10 / FREEDEL)
                 </label>
                 <div className="flex gap-2">
                   <Input
+                    id="cart-coupon-input"
                     value={couponInput}
                     onChange={(e) => setCouponInput(e.target.value)}
                     placeholder="কুপন লিখুন"
-                    className="h-9"
+                    className="min-h-[44px] min-w-0 flex-1"
                   />
-                  <Button type="submit" size="sm" variant="outline">
+                  <Button
+                    type="submit"
+                    size="default"
+                    variant="outline"
+                    disabled={couponLoading}
+                    className="min-h-[44px] shrink-0"
+                  >
                     প্রয়োগ
                   </Button>
                 </div>
@@ -209,7 +230,7 @@ export function CartPage() {
                   </p>
                 )}
                 {appliedCoupon && (
-                  <div className="flex items-center justify-between rounded-md border border-forest/20 bg-paper px-3 py-1.5 text-xs text-forest">
+                  <div className="flex items-center justify-between rounded-md border border-forest/20 bg-paper pl-3 pr-1 py-0.5 text-xs text-forest">
                     <span className="inline-flex items-center gap-1.5 font-medium">
                       <Tag className="h-3.5 w-3.5" />
                       {appliedCoupon} সক্রিয়
@@ -217,8 +238,11 @@ export function CartPage() {
                     <button
                       type="button"
                       aria-label="কুপন সরান"
-                      onClick={removeCoupon}
-                      className="text-ink-muted hover:text-ink"
+                      onClick={() => {
+                        removeCoupon();
+                        setCouponMsg(null);
+                      }}
+                      className="inline-flex min-h-[44px] min-w-[44px] items-center justify-center text-ink-muted hover:text-ink"
                     >
                       <X className="h-3.5 w-3.5" />
                     </button>
@@ -249,7 +273,7 @@ export function CartPage() {
 
               <Link
                 to="/checkout"
-                className="inline-flex h-11 w-full items-center justify-center rounded-md bg-forest text-sm font-medium text-paper hover:bg-forest-light transition-colors"
+                className="inline-flex min-h-[44px] w-full items-center justify-center rounded-md bg-forest text-sm font-medium text-paper hover:bg-forest-light transition-colors"
               >
                 চেকআউটে যান
               </Link>

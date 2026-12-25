@@ -1,6 +1,6 @@
 # শুদ্ধ বাজার (Shuddho Bazar)
 
-বাংলাদেশি খাঁটি ও প্রাকৃতিক খাদ্যপণ্যের ফুল-স্ট্যাক ই-কমার্স প্ল্যাটফর্ম (**React + TypeScript + Tailwind CSS + Express + SQLite**)।
+বাংলাদেশি খাঁটি ও প্রাকৃতিক খাদ্যপণ্যের ফুল-স্ট্যাক ই-কমার্স ও ১০০% অ্যাডমিন-কন্ট্রোলড প্ল্যাটফর্ম (**React 19 + TypeScript + Tailwind CSS + Express/SQLite + Cloudflare Workers & D1**)।
 
 ---
 
@@ -8,60 +8,56 @@
 
 ```text
 shuddho-bazar/
-├── frontend/                 # React + Vite + TypeScript + Tailwind CSS + shadcn/ui
-│   ├── public/images/        # ১৬০০px HD প্রোডাক্ট ফটোগ্রাফি ও অ্যাসেট
-│   └── src/
-│       ├── components/       # Header, Footer, HeroCarousel, ProductCard, CartSheet, InvoiceDialog
-│       ├── context/          # StoreContext (Cart, Wishlist, Coupons, Orders)
-│       ├── data/             # ২৭টি পণ্যের ক্যাটালগ ও ভ্যারিয়েন্ট
-│       └── pages/            # Home, Shop, ProductDetail, Wishlist, Cart, Checkout, Account, About, Contact
-├── backend/                  # Node.js + Express REST API
-│   └── src/
-│       ├── db/               # SQLite ডাটাবেস কানেকশন (node:sqlite)
-│       ├── routes/           # /api/products, /api/orders, /api/coupons, /api/contact
-│       └── server.js         # Express অ্যাপ এন্ট্রিপয়েন্ট
-├── database/                 # SQLite স্কিমা ও সিড স্ক্রিপ্ট
-│   ├── schema.sql            # products, product_variants, orders, order_items, coupons, contact_messages
-│   ├── seed.mjs              # ২৭টি পণ্য, কুপন ও স্যাম্পল অর্ডার (ORD-1042) সিডার
-│   └── shuddho_bazar.db      # SQLite ডাটাবেস ফাইল
-├── .env.example
-├── .gitignore
-└── package.json
+├── .github/workflows/ci.yml  # GitHub Actions CI (Backend Tests + Frontend Build)
+├── frontend/                 # React 19 + Vite + TypeScript + Tailwind CSS + /admin
+├── backend/                  # লোকাল Node.js + Express + SQLite API ও লোড/ইন্টিগ্রেশন টেস্ট
+├── worker/                   # Cloudflare Worker ফুল-স্ট্যাক এন্ট্রিপয়েন্ট (/api/* + D1 + Assets)
+├── database/
+│   ├── schema.sql            # SQLite ও Cloudflare D1 স্কিমা
+│   ├── seed.mjs              # লোকাল SQLite সিডার
+│   └── d1-seed.sql           # Cloudflare D1 রিমোট সিড SQL
+├── wrangler.jsonc            # Cloudflare Workers + D1 + SPA Assets কনফিগারেশন
+└── package.json              # রুট স্ক্রিপ্ট (dev, test, build, deploy)
 ```
 
 ---
 
-## কীভাবে চালাবেন (Local Setup)
+## লোকাল সেটআপ (Local Development)
 
-### ১. ডেটাবেস সিড করুন (SQLite)
 ```bash
+# ১. লোকাল ডাটাবেস সিড
 npm run db:seed
-```
 
-### ২. ব্যাকএন্ড API সার্ভার চালু করুন (Port `5000`)
-```bash
-cd backend && npm install && npm run dev
-```
+# ২. ব্যাকএন্ড চালু (Port 5000)
+npm run dev:backend
 
-### ৩. ফ্রন্টএন্ড অ্যাপ চালু করুন (Port `5173`)
-```bash
-cd frontend && npm install && npm run dev
+# ৩. ফ্রন্টএন্ড চালু (Port 5173)
+npm run dev:frontend
 ```
 
 ---
 
-## API এন্ডপয়েন্টসমূহ (Backend)
-- `GET /api/health` — সার্ভার ও ডেটাবেস স্ট্যাটাস
-- `GET /api/products` — সব পণ্য ও ভ্যারিয়েন্ট (ক্যাটাগরি ও সার্চ ফিল্টারসহ)
-- `GET /api/products/:id` — নির্দিষ্ট পণ্যের বিস্তারিত
-- `GET /api/orders/:id` — অর্ডার ট্র্যাকিং (যেমন: `ORD-1042`)
-- `POST /api/orders` — নতুন অর্ডার সেভ করা
-- `POST /api/coupons/validate` — কুপন যাচাই (`SHUDDHO10`, `FREEDEL`)
-- `POST /api/contact` — যোগাযোগ ফর্মের মেসেজ সেভ করা
+## অ্যাডমিন প্যানেল (`/admin`)
+- **URL:** `/admin`
+- **ডিফল্ট ডেভ পাসওয়ার্ড:** `shuddho-admin-dev` (`.env` বা Cloudflare Secret `ADMIN_PASSWORD` / `ADMIN_API_KEY` দিয়ে পরিবর্তনযোগ্য)
+- **সুবিধাসমূহ:** Dashboard Analytics, Products & Variants CRUD + Inline Category + Image Upload, Categories, Orders & Courier + Print Invoice, Coupons, Live CMS Editor, Media Gallery, Customer Inbox & Reviews, JSON Backup & Restore।
 
 ---
 
-## ডেমো কুপন ও ট্র্যাকিং কোড
-- **`SHUDDHO10`** — ১০% ডিসকাউন্ট
-- **`FREEDEL`** — ফ্রি ডেলিভারি
-- **`ORD-1042`** — প্রি-সিডেড অর্ডার ট্র্যাকিং ডেমো
+## Cloudflare Workers + D1 ডেপ্লয়মেন্ট (`*.workers.dev`)
+
+```bash
+npx wrangler d1 create shuddho-bazar-db
+npx wrangler d1 execute shuddho-bazar-db --remote --file=database/schema.sql
+npx wrangler d1 execute shuddho-bazar-db --remote --file=database/d1-seed.sql
+npm run deploy
+```
+
+---
+
+## টেস্ট স্যুট
+```bash
+npm test --prefix backend
+node backend/tests/e2e-full-suite.mjs
+node backend/tests/load-test-500.mjs
+```

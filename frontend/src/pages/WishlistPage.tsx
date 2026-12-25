@@ -1,13 +1,12 @@
 import { Link } from "react-router-dom";
 import { Heart } from "lucide-react";
-import { PRODUCTS } from "@/data/products";
 import { useStore } from "@/context/StoreContext";
 import { ProductCard } from "@/components/ProductCard";
 import { toBengaliNumber } from "@/lib/utils";
 
 export function WishlistPage() {
-  const { wishlist } = useStore();
-  const items = PRODUCTS.filter((p) => wishlist.includes(p.id));
+  const { wishlist, products } = useStore();
+  const items = products.filter((p) => wishlist.includes(p.id));
 
   return (
     <div className="mx-auto max-w-7xl px-4 py-10 sm:px-6 lg:px-8">
@@ -31,17 +30,20 @@ export function WishlistPage() {
           </p>
           <Link
             to="/shop"
-            className="mt-6 inline-flex h-10 items-center justify-center rounded-md bg-forest px-6 text-sm font-medium text-paper hover:bg-forest-light transition-colors"
+            className="mt-6 inline-flex min-h-[44px] items-center justify-center rounded-md bg-forest px-6 text-sm font-medium text-paper hover:bg-forest-light transition-colors"
           >
             দোকানে ঘুরে দেখুন
           </Link>
         </div>
       ) : (
-        <div className="mt-8 grid grid-cols-1 gap-5 sm:grid-cols-2 lg:grid-cols-4">
-          {items.map((product) => (
-            <ProductCard key={product.id} product={product} />
-          ))}
-        </div>
+        <>
+          <h2 className="sr-only">সংরক্ষিত পণ্যসমূহ</h2>
+          <div className="mt-8 grid grid-cols-1 gap-5 sm:grid-cols-2 lg:grid-cols-4">
+            {items.map((product) => (
+              <ProductCard key={product.id} product={product} />
+            ))}
+          </div>
+        </>
       )}
     </div>
   );

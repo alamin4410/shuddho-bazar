@@ -1,7 +1,6 @@
 import React, { useEffect, useMemo, useRef, useState } from "react";
 import { Link, NavLink, useLocation, useNavigate } from "react-router-dom";
 import { ArrowRight, Heart, Menu, Search, ShoppingBag, Sprout, User, X } from "lucide-react";
-import { PRODUCTS } from "@/data/products";
 import { useStore } from "@/context/StoreContext";
 import { formatBDT, toBengaliNumber } from "@/lib/utils";
 import { Input } from "@/components/ui/Input";
@@ -14,7 +13,7 @@ const NAV_LINKS = [
 ];
 
 export function Header() {
-  const { cartCount, wishlist, setIsCartOpen } = useStore();
+  const { cartCount, wishlist, setIsCartOpen, products, siteSettings } = useStore();
   const [mobileOpen, setMobileOpen] = useState(false);
   const [searchOpen, setSearchOpen] = useState(false);
   const [query, setQuery] = useState("");
@@ -26,14 +25,14 @@ export function Header() {
   const searchResults = useMemo(() => {
     const q = query.trim().toLowerCase();
     if (!q) return [];
-    return PRODUCTS.filter(
+    return products.filter(
       (p) =>
         p.name.toLowerCase().includes(q) ||
         p.origin.toLowerCase().includes(q) ||
         p.categories.some((c) => c.toLowerCase().includes(q)) ||
         p.category_slugs.some((s) => s.toLowerCase().includes(q)),
     ).slice(0, 5);
-  }, [query]);
+  }, [query, products]);
 
   // Close search & mobile menu on route navigation
   useEffect(() => {
@@ -85,9 +84,9 @@ export function Header() {
       ref={searchContainerRef}
       className="sticky top-0 z-40 border-b-2 border-[#2A8C6A] bg-[#0D3B2C]/95 text-[#F2FAF7] shadow-[0_4px_20px_rgba(7,38,28,0.18)] backdrop-blur-sm no-print"
     >
-      <div className="mx-auto flex h-16 max-w-7xl items-center justify-between gap-2 px-3 sm:gap-4 sm:px-6 lg:px-8">
+      <div className="mx-auto flex h-16 max-w-7xl items-center justify-between gap-1 px-1.5 min-[360px]:gap-2 min-[360px]:px-3 sm:gap-4 sm:px-6 lg:px-8">
         {/* Left: Mobile Menu + Brand */}
-        <div className="flex min-w-0 shrink-0 items-center gap-2 sm:gap-3">
+        <div className="flex min-w-0 shrink-0 items-center gap-1 min-[360px]:gap-2 sm:gap-3">
           <button
             type="button"
             aria-label="মেনু খুলুন"
@@ -96,17 +95,17 @@ export function Header() {
               setMobileOpen((v) => !v);
               setSearchOpen(false);
             }}
-            className="inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-md border border-[#3FA882]/60 bg-[#175742] text-[#F2FAF7] hover:bg-[#1E6D52] sm:h-9 sm:w-9 lg:hidden transition-colors"
+            className="inline-flex min-h-[44px] min-w-[44px] shrink-0 items-center justify-center rounded-md border border-[#3FA882]/60 bg-[#175742] text-[#F2FAF7] hover:bg-[#1E6D52] lg:hidden transition-colors"
           >
             {mobileOpen ? <X className="h-5 w-5" /> : <Menu className="h-5 w-5" />}
           </button>
 
-          <Link to="/" className="flex shrink-0 items-center gap-2 sm:gap-2.5">
-            <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-[#E2F1EC] text-[#0D3B2C] sm:h-9 sm:w-9">
+          <Link to="/" className="inline-flex min-h-[44px] shrink-0 items-center gap-1.5 sm:gap-2.5">
+            <span className="hidden min-[375px]:flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-[#E2F1EC] text-[#0D3B2C] sm:h-9 sm:w-9">
               <Sprout className="h-4 w-4 sm:h-5 sm:w-5" />
             </span>
-            <span className="whitespace-nowrap font-display text-lg font-bold tracking-tight text-[#F2FAF7] sm:text-xl">
-              শুদ্ধ বাজার
+            <span className="whitespace-nowrap font-display text-[15px] min-[360px]:text-lg font-bold tracking-tight text-[#F2FAF7] sm:text-xl">
+              {siteSettings.brand.name}
             </span>
           </Link>
         </div>
@@ -119,7 +118,7 @@ export function Header() {
               to={item.to}
               end={item.to === "/"}
               className={({ isActive }) =>
-                `whitespace-nowrap rounded-full px-3.5 py-1.5 text-[15px] font-bold transition-colors ${
+                `inline-flex min-h-[44px] items-center whitespace-nowrap rounded-full px-3.5 py-1.5 text-[15px] font-bold transition-colors ${
                   isActive
                     ? "border-2 border-[#F2FAF7] bg-[#F2FAF7] text-[#0D3B2C] shadow-[0_4px_14px_rgba(0,0,0,0.2)]"
                     : "border border-[#3FA882]/55 bg-[#175742]/75 text-[#E2F1EC] hover:border-[#68C4A3] hover:bg-[#1E6D52] hover:text-white"
@@ -132,7 +131,7 @@ export function Header() {
         </nav>
 
         {/* Right: Search, Account, Wishlist, Pill Cart */}
-        <div className="flex shrink-0 items-center gap-1 sm:gap-2">
+        <div className="flex shrink-0 items-center gap-0.5 min-[360px]:gap-1 sm:gap-2">
           <button
             type="button"
             aria-label={searchOpen ? "অনুসন্ধান বন্ধ করুন" : "পণ্য খুঁজুন"}
@@ -141,7 +140,7 @@ export function Header() {
               setSearchOpen((v) => !v);
               setMobileOpen(false);
             }}
-            className={`inline-flex h-8 w-8 items-center justify-center rounded-full border transition-colors sm:h-9 sm:w-9 ${
+            className={`inline-flex min-h-[44px] min-w-[44px] items-center justify-center rounded-full border transition-colors ${
               searchOpen
                 ? "border-[#F2FAF7] bg-[#F2FAF7] text-[#0D3B2C]"
                 : "border-[#3FA882]/65 bg-[#175742]/80 text-[#F2FAF7] hover:border-[#68C4A3] hover:bg-[#1E6D52] hover:text-white"
@@ -157,7 +156,7 @@ export function Header() {
           <Link
             to="/account"
             aria-label="অ্যাকাউন্ট"
-            className="inline-flex h-8 w-8 items-center justify-center rounded-full border border-[#3FA882]/65 bg-[#175742]/80 text-[#F2FAF7] hover:border-[#68C4A3] hover:bg-[#1E6D52] hover:text-white sm:h-9 sm:w-9 transition-colors"
+            className="inline-flex min-h-[44px] min-w-[44px] items-center justify-center rounded-full border border-[#3FA882]/65 bg-[#175742]/80 text-[#F2FAF7] hover:border-[#68C4A3] hover:bg-[#1E6D52] hover:text-white transition-colors"
           >
             <User className="h-4 w-4 sm:h-5 sm:w-5" />
           </Link>
@@ -165,11 +164,11 @@ export function Header() {
           <Link
             to="/wishlist"
             aria-label="পছন্দের তালিকা"
-            className="relative inline-flex h-8 w-8 items-center justify-center rounded-full border border-[#3FA882]/65 bg-[#175742]/80 text-[#F2FAF7] hover:border-[#68C4A3] hover:bg-[#1E6D52] hover:text-white sm:h-9 sm:w-9 transition-colors"
+            className="relative inline-flex min-h-[44px] min-w-[44px] items-center justify-center rounded-full border border-[#3FA882]/65 bg-[#175742]/80 text-[#F2FAF7] hover:border-[#68C4A3] hover:bg-[#1E6D52] hover:text-white transition-colors"
           >
             <Heart className="h-4 w-4 sm:h-5 sm:w-5" />
             {wishlist.length > 0 && (
-              <span className="absolute -right-0.5 -top-0.5 flex h-4 min-w-4 items-center justify-center rounded-full bg-ochre px-1 text-[10px] font-semibold text-white">
+              <span className="absolute right-0.5 top-0.5 flex h-4 min-w-4 items-center justify-center rounded-full bg-ochre px-1 text-[10px] font-semibold text-white">
                 {toBengaliNumber(wishlist.length)}
               </span>
             )}
@@ -179,11 +178,11 @@ export function Header() {
             type="button"
             aria-label="কার্ট খুলুন"
             onClick={() => setIsCartOpen(true)}
-            className="relative inline-flex h-8 items-center gap-1.5 rounded-full border border-[#3FA882]/80 bg-[#175742] px-2.5 text-sm font-semibold text-[#F2FAF7] hover:border-[#68C4A3] hover:bg-[#1E6D52] sm:h-9 sm:gap-2 sm:px-3.5 transition-colors"
+            className="relative inline-flex min-h-[44px] min-w-[44px] items-center justify-center gap-1 rounded-full border border-[#3FA882]/80 bg-[#175742] px-1.5 text-sm font-semibold text-[#F2FAF7] hover:border-[#68C4A3] hover:bg-[#1E6D52] min-[360px]:px-2.5 sm:gap-2 sm:px-3.5 transition-colors"
           >
-            <ShoppingBag className="h-4 w-4 text-[#9EE0C7]" />
+            <ShoppingBag className="h-4 w-4 shrink-0 text-[#9EE0C7]" />
             <span className="hidden sm:inline">কার্ট</span>
-            <span className="flex h-5 min-w-5 items-center justify-center rounded-full bg-[#E2F1EC] px-1.5 text-xs font-bold text-[#0D3B2C]">
+            <span className="flex h-5 min-w-5 items-center justify-center rounded-full bg-[#E2F1EC] px-1 text-xs font-bold text-[#0D3B2C]">
               {toBengaliNumber(cartCount)}
             </span>
           </button>
@@ -202,7 +201,7 @@ export function Header() {
                   onChange={(e) => setQuery(e.target.value)}
                   placeholder="পণ্য, ক্যাটাগরি বা উৎস খুঁজুন..."
                   aria-label="পণ্য অনুসন্ধান"
-                  className="h-10 w-full rounded-full border-[#19674D]/75 bg-white pl-10 pr-9 text-sm"
+                  className="min-h-[44px] w-full rounded-full border-[#19674D]/75 bg-white pl-10 pr-11 text-sm"
                 />
                 {query && (
                   <button
@@ -212,7 +211,7 @@ export function Header() {
                       setQuery("");
                       searchInputRef.current?.focus();
                     }}
-                    className="absolute right-3 top-1/2 -translate-y-1/2 text-ink-muted hover:text-ink"
+                    className="absolute right-0 top-1/2 inline-flex min-h-[44px] min-w-[44px] -translate-y-1/2 items-center justify-center rounded-full text-ink-muted hover:text-ink"
                   >
                     <X className="h-4 w-4" />
                   </button>
@@ -221,7 +220,7 @@ export function Header() {
               <button
                 type="submit"
                 aria-label="খুঁজুন"
-                className="inline-flex h-10 shrink-0 items-center justify-center gap-1.5 rounded-full bg-[#073123] px-4 text-xs font-bold text-white hover:bg-[#0D4A36] transition-colors"
+                className="inline-flex min-h-[44px] shrink-0 items-center justify-center gap-1.5 rounded-full bg-[#073123] px-4 text-xs font-bold text-white hover:bg-[#0D4A36] transition-colors"
               >
                 <Search className="h-3.5 w-3.5" />
                 <span>খুঁজুন</span>
@@ -230,7 +229,7 @@ export function Header() {
                 type="button"
                 aria-label="অনুসন্ধান বন্ধ করুন"
                 onClick={() => setSearchOpen(false)}
-                className="inline-flex h-10 w-10 shrink-0 items-center justify-center rounded-full border border-[#19674D]/55 bg-white text-ink-muted hover:bg-[#C1E1D6] hover:text-ink transition-colors"
+                className="inline-flex min-h-[44px] min-w-[44px] shrink-0 items-center justify-center rounded-full border border-[#19674D]/55 bg-white text-ink-muted hover:bg-[#C1E1D6] hover:text-ink transition-colors"
               >
                 <X className="h-4 w-4" />
               </button>
@@ -243,13 +242,15 @@ export function Header() {
                 className="mt-2 overflow-hidden rounded-2xl border border-[#19674D]/60 bg-white shadow-lg"
               >
                 {searchResults.length > 0 ? (
-                  <ul className="divide-y divide-[#19674D]/15">
+                  <ul role="presentation" className="divide-y divide-[#19674D]/15">
                     {searchResults.map((product) => (
-                      <li key={product.id}>
+                      <li key={product.id} role="presentation">
                         <Link
+                          role="option"
+                          aria-selected={false}
                           to={`/product/${product.id}`}
                           onClick={() => setSearchOpen(false)}
-                          className="flex items-center gap-3 px-3.5 py-2.5 hover:bg-[#EDF7F3] transition-colors"
+                          className="flex min-h-[44px] items-center gap-3 px-3.5 py-2.5 hover:bg-[#EDF7F3] transition-colors"
                         >
                           {product.thumbnail && product.thumbnail.trim() !== "" && (
                             <img
@@ -279,9 +280,11 @@ export function Header() {
                   </p>
                 )}
                 <Link
+                  role="option"
+                  aria-selected={false}
                   to={`/shop?q=${encodeURIComponent(query.trim())}`}
                   onClick={() => setSearchOpen(false)}
-                  className="flex items-center justify-center gap-1.5 border-t border-[#19674D]/20 bg-[#EDF7F3] px-4 py-2.5 text-xs font-bold text-[#073123] hover:bg-[#DCECE7] transition-colors"
+                  className="flex min-h-[44px] items-center justify-center gap-1.5 border-t border-[#19674D]/20 bg-[#EDF7F3] px-4 py-2.5 text-xs font-bold text-[#073123] hover:bg-[#DCECE7] transition-colors"
                 >
                   <span>সকল ফলাফল দেখুন</span>
                   <ArrowRight className="h-3.5 w-3.5" />
@@ -296,15 +299,16 @@ export function Header() {
         <div className="border-t border-stone-border bg-white px-4 py-4 lg:hidden">
           <form onSubmit={handleSearch} className="mb-4 flex gap-2">
             <Input
+              aria-label="মোবাইল পণ্য অনুসন্ধান"
               value={query}
               onChange={(e) => setQuery(e.target.value)}
               placeholder="পণ্য খুঁজুন..."
-              className="h-10 flex-1"
+              className="min-h-[44px] flex-1"
             />
             <button
               type="submit"
               aria-label="খুঁজুন"
-              className="inline-flex h-10 w-10 items-center justify-center rounded-md bg-[#0E4D24] text-white"
+              className="inline-flex min-h-[44px] min-w-[44px] items-center justify-center rounded-md bg-[#0E4D24] text-white"
             >
               <Search className="h-4 w-4" />
             </button>
@@ -317,7 +321,7 @@ export function Header() {
                 end={item.to === "/"}
                 onClick={() => setMobileOpen(false)}
                 className={({ isActive }) =>
-                  `rounded-xl px-3 py-2 text-[15px] font-bold ${
+                  `flex min-h-[44px] items-center rounded-xl px-3 py-2 text-[15px] font-bold ${
                     isActive
                       ? "border-2 border-black bg-[#073123] text-white shadow-md"
                       : "border border-transparent text-ink hover:bg-surface"

@@ -91,7 +91,7 @@ export function QuickViewDialog() {
                       key={v.label}
                       type="button"
                       onClick={() => setSelectedVariant(v.label)}
-                      className={`rounded-md border px-3 py-1.5 text-xs font-medium transition-colors ${
+                      className={`min-h-[44px] min-w-[44px] rounded-md border px-3 py-1.5 text-xs font-medium transition-colors ${
                         v.label === selectedVariant
                           ? "border-forest bg-forest text-paper"
                           : "border-stone-border bg-paper text-ink hover:bg-surface"
@@ -105,12 +105,12 @@ export function QuickViewDialog() {
             )}
 
             <div className="mt-5 flex items-center gap-3">
-              <div className="inline-flex h-10 items-center rounded-md border border-stone-border bg-surface">
+              <div className="inline-flex items-center rounded-md border border-stone-border bg-surface">
                 <button
                   type="button"
                   aria-label="পরিমাণ কমান"
                   onClick={() => setQuantity((q) => Math.max(1, q - 1))}
-                  className="px-2.5 text-ink hover:text-forest"
+                  className="inline-flex min-h-[44px] min-w-[44px] items-center justify-center text-ink hover:text-forest"
                 >
                   <Minus className="h-4 w-4" />
                 </button>
@@ -120,29 +120,31 @@ export function QuickViewDialog() {
                 <button
                   type="button"
                   aria-label="পরিমাণ বাড়ান"
-                  onClick={() => setQuantity((q) => q + 1)}
-                  className="px-2.5 text-ink hover:text-forest"
+                  onClick={() => setQuantity((q) => Math.min(999, q + 1))}
+                  className="inline-flex min-h-[44px] min-w-[44px] items-center justify-center text-ink hover:text-forest"
                 >
                   <Plus className="h-4 w-4" />
                 </button>
               </div>
 
               <Button
-                className="flex-1"
+                className="min-h-[44px] flex-1"
+                disabled={!quickViewProduct.in_stock}
                 onClick={() => {
+                  if (!quickViewProduct.in_stock) return;
                   addToCart(quickViewProduct.id, selectedVariant, quantity, true);
                   setQuickViewProduct(null);
                 }}
               >
                 <ShoppingBag className="h-4 w-4" />
-                <span>ব্যাগে যোগ করুন</span>
+                <span>{quickViewProduct.in_stock ? "ব্যাগে যোগ করুন" : "স্টক শেষ"}</span>
               </Button>
             </div>
 
             <Link
               to={`/product/${quickViewProduct.id}`}
               onClick={() => setQuickViewProduct(null)}
-              className="mt-4 inline-block text-sm font-medium text-forest hover:underline"
+              className="mt-4 inline-flex min-h-[44px] items-center text-sm font-medium text-forest hover:underline"
             >
               সম্পূর্ণ বিবরণ দেখুন →
             </Link>

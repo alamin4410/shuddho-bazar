@@ -29,7 +29,7 @@ export function SheetContent({
         {children}
         <DialogPrimitive.Close
           aria-label="বন্ধ করুন"
-          className="absolute right-4 top-4 rounded-md p-1.5 text-ink-muted hover:bg-surface hover:text-ink transition-colors"
+          className="absolute right-4 top-4 flex min-h-[44px] min-w-[44px] items-center justify-center rounded-md p-1.5 text-ink-muted hover:bg-surface hover:text-ink transition-colors"
         >
           <X className="h-5 w-5" />
         </DialogPrimitive.Close>
@@ -41,7 +41,7 @@ export function SheetContent({
 export function SheetHeader({ className, ...props }: React.HTMLAttributes<HTMLDivElement>) {
   return (
     <div
-      className={cn("flex flex-col space-y-1 border-b border-[#19674D]/30 bg-[#B0D9CB]/45 px-6 py-4", className)}
+      className={cn("flex flex-col space-y-1 border-b border-[#19674D]/30 bg-[#B0D9CB]/45 py-4 pl-6 pr-16", className)}
       {...props}
     />
   );

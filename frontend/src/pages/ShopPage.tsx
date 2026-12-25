@@ -15,12 +15,12 @@ import {
   Tag,
   X,
 } from "lucide-react";
-import { PRODUCTS } from "@/data/products";
+import { useStore } from "@/context/StoreContext";
 import { ProductCard } from "@/components/ProductCard";
 import { formatBDT, toBengaliNumber } from "@/lib/utils";
 
-const MAX_PRODUCT_PRICE =
-  Math.ceil(Math.max(...PRODUCTS.map((p) => p.price), 2500) / 50) * 50;
+const MIN_PRODUCT_PRICE = 99;
+const MAX_PRODUCT_PRICE = 3000;
 
 const RATING_OPTIONS = [
   { value: 0, label: "সকল রেটিং" },
@@ -28,31 +28,66 @@ const RATING_OPTIONS = [
   { value: 4.5, label: "৪.৫+ স্টার" },
 ];
 
-const CATEGORY_ITEMS = [
-  { slug: "all", label: "সব পণ্য", icon: LayoutGrid },
-  { slug: "ghee", label: "খাঁটি ঘি", icon: Droplets },
-  { slug: "oil", label: "ঘানি ভাঙা তেল", icon: Sprout },
-  { slug: "honey", label: "প্রাকৃতিক মধু", icon: Sparkles },
-  { slug: "dates", label: "খেজুর", icon: Leaf },
-  { slug: "nuts", label: "বাদাম ও বীজ", icon: Nut },
-  { slug: "herbs", label: "ভেষজ ও চা", icon: Leaf },
-  { slug: "spices", label: "খাঁটি মসলা", icon: Flame },
-  { slug: "wellness", label: "সুস্থতা", icon: HeartPulse },
-];
-
 type SortOption = "featured" | "price-asc" | "price-desc" | "rating";
+const VALID_SORTS = new Set<SortOption>(["featured", "price-asc", "price-desc", "rating"]);
+
+function parseSortParam(val: string | null): SortOption {
+  return val && VALID_SORTS.has(val as SortOption) ? (val as SortOption) : "featured";
+}
+
+function parseMaxPriceParam(val: string | null): number {
+  if (!val) return MAX_PRODUCT_PRICE;
+  const num = Number(val);
+  if (!Number.isFinite(num)) return MAX_PRODUCT_PRICE;
+  return Math.min(MAX_PRODUCT_PRICE, Math.max(MIN_PRODUCT_PRICE, Math.round(num)));
+}
+
+function parseRatingParam(val: string | null): number {
+  if (!val) return 0;
+  const num = Number(val);
+  if (num === 4 || num === 4.5) return num;
+  return 0;
+}
+
+const CATEGORY_ICON_MAP: Record<string, React.ElementType> = {
+  LayoutGrid,
+  Droplets,
+  Sprout,
+  Sparkles,
+  Leaf,
+  Nut,
+  Flame,
+  HeartPulse,
+};
 
 export function ShopPage() {
+  const { products, categories } = useStore();
+  const dynamicCategories = useMemo(
+    () => [
+      { slug: "all", label: "সব পণ্য", icon: LayoutGrid },
+      ...categories
+        .filter((c) => c.active !== false)
+        .map((c) => ({
+          slug: c.slug,
+          label: c.name,
+          icon: CATEGORY_ICON_MAP[c.icon] || Leaf,
+        })),
+    ],
+    [categories],
+  );
   const [searchParams, setSearchParams] = useSearchParams();
   const activeCategory = searchParams.get("category") || "all";
   const urlQuery = searchParams.get("q") || "";
   const urlSale = searchParams.get("on_sale") === "true";
+  const urlSort = parseSortParam(searchParams.get("sort"));
+  const urlMaxPrice = parseMaxPriceParam(searchParams.get("maxPrice"));
+  const urlRating = parseRatingParam(searchParams.get("rating"));
 
   const [searchText, setSearchText] = useState(urlQuery);
-  const [sortBy, setSortBy] = useState<SortOption>("featured");
+  const [sortBy, setSortBy] = useState<SortOption>(urlSort);
   const [onlySale, setOnlySale] = useState(urlSale);
-  const [maxPrice, setMaxPrice] = useState<number>(MAX_PRODUCT_PRICE);
-  const [minRating, setMinRating] = useState<number>(0);
+  const [maxPrice, setMaxPrice] = useState<number>(urlMaxPrice);
+  const [minRating, setMinRating] = useState<number>(urlRating);
 
   useEffect(() => {
     setSearchText(urlQuery);
@@ -62,22 +97,57 @@ export function ShopPage() {
     setOnlySale(urlSale);
   }, [urlSale]);
 
+  useEffect(() => {
+    setSortBy(urlSort);
+  }, [urlSort]);
+
+  useEffect(() => {
+    setMaxPrice(urlMaxPrice);
+  }, [urlMaxPrice]);
+
+  useEffect(() => {
+    setMinRating(urlRating);
+  }, [urlRating]);
+
+  const updateParam = (key: string, value: string | null, replace = false) => {
+    const next = new URLSearchParams(searchParams);
+    if (!value) {
+      next.delete(key);
+    } else {
+      next.set(key, value);
+    }
+    setSearchParams(next, { replace });
+  };
+
   const categoryCounts = useMemo(() => {
-    const counts: Record<string, number> = { all: PRODUCTS.length };
-    for (const p of PRODUCTS) {
+    const counts: Record<string, number> = { all: products.length };
+    for (const p of products) {
       for (const slug of p.category_slugs) {
         counts[slug] = (counts[slug] || 0) + 1;
       }
     }
     return counts;
-  }, []);
+  }, [products]);
 
-  const clearQueryParam = () => {
-    if (searchParams.has("q")) {
-      const next = new URLSearchParams(searchParams);
-      next.delete("q");
-      setSearchParams(next);
-    }
+  const handleSearchChange = (val: string) => {
+    setSearchText(val);
+    updateParam("q", val.trim() ? val : null, true);
+  };
+
+  const handleSortChange = (val: SortOption) => {
+    setSortBy(val);
+    updateParam("sort", val === "featured" ? null : val);
+  };
+
+  const handleMaxPriceChange = (val: number) => {
+    const clamped = Math.min(MAX_PRODUCT_PRICE, Math.max(MIN_PRODUCT_PRICE, val));
+    setMaxPrice(clamped);
+    updateParam("maxPrice", clamped < MAX_PRODUCT_PRICE ? String(clamped) : null, true);
+  };
+
+  const handleRatingChange = (val: number) => {
+    setMinRating(val);
+    updateParam("rating", val > 0 ? String(val) : null);
   };
 
   const handleCategoryChange = (slug: string) => {
@@ -95,13 +165,7 @@ export function ShopPage() {
   const handleToggleSale = () => {
     const nextVal = !onlySale;
     setOnlySale(nextVal);
-    const next = new URLSearchParams(searchParams);
-    if (nextVal) {
-      next.set("on_sale", "true");
-    } else {
-      next.delete("on_sale");
-    }
-    setSearchParams(next);
+    updateParam("on_sale", nextVal ? "true" : null);
   };
 
   const handleResetFilters = () => {
@@ -114,12 +178,15 @@ export function ShopPage() {
     next.delete("category");
     next.delete("q");
     next.delete("on_sale");
+    next.delete("sort");
+    next.delete("maxPrice");
+    next.delete("rating");
     setSearchParams(next);
   };
 
   const filtered = useMemo(() => {
     const q = searchText.trim().toLowerCase();
-    let list = PRODUCTS.filter((p) => {
+    let list = products.filter((p) => {
       const matchesCat =
         activeCategory === "all" || p.category_slugs.includes(activeCategory);
       const matchesQuery =
@@ -157,37 +224,35 @@ export function ShopPage() {
           </div>
 
           <div className="flex flex-wrap items-center gap-2.5">
-            <div className="relative flex-1 sm:w-64 sm:flex-none">
+            <div className="relative min-w-0 flex-1 sm:w-64 sm:flex-none">
               <Search className="pointer-events-none absolute left-3.5 top-1/2 h-4 w-4 -translate-y-1/2 text-ink-muted" />
               <input
                 type="text"
+                aria-label="পণ্য খুঁজুন"
                 value={searchText}
-                onChange={(e) => setSearchText(e.target.value)}
+                onChange={(e) => handleSearchChange(e.target.value)}
                 placeholder="নাম বা উৎস দিয়ে খুঁজুন..."
-                className="h-10 w-full rounded-full border border-[#19674D]/75 bg-paper pl-10 pr-8 text-sm text-ink placeholder:text-ink-muted focus:border-[#072B1F] focus:outline-none"
+                className="min-h-[44px] w-full rounded-full border border-[#19674D]/75 bg-paper pl-10 pr-11 text-sm text-ink placeholder:text-ink-muted focus:border-[#072B1F] focus:outline-none"
               />
               {searchText && (
                 <button
                   type="button"
                   aria-label="অনুসন্ধান মুছুন"
-                  onClick={() => {
-                    setSearchText("");
-                    clearQueryParam();
-                  }}
-                  className="absolute right-3 top-1/2 -translate-y-1/2 text-ink-muted hover:text-ink"
+                  onClick={() => handleSearchChange("")}
+                  className="absolute right-0 top-1/2 inline-flex min-h-[44px] min-w-[44px] -translate-y-1/2 items-center justify-center rounded-full text-ink-muted hover:text-ink"
                 >
-                  <X className="h-3.5 w-3.5" />
+                  <X className="h-4 w-4" />
                 </button>
               )}
             </div>
 
-            <div className="relative inline-flex h-10 items-center gap-1.5 rounded-full border border-[#19674D]/75 bg-paper px-3.5">
+            <div className="relative inline-flex min-h-[44px] items-center gap-1.5 rounded-full border border-[#19674D]/75 bg-paper px-3.5">
               <SlidersHorizontal className="h-3.5 w-3.5 text-ink-muted" />
               <select
                 aria-label="সাজানোর ধরন"
                 value={sortBy}
-                onChange={(e) => setSortBy(e.target.value as SortOption)}
-                className="cursor-pointer bg-transparent text-xs font-semibold text-ink focus:outline-none"
+                onChange={(e) => handleSortChange(e.target.value as SortOption)}
+                className="min-h-[44px] cursor-pointer bg-transparent text-xs font-semibold text-ink focus:outline-none"
               >
                 <option value="featured">নির্বাচিত ক্রম</option>
                 <option value="price-asc">কম দাম থেকে বেশি</option>
@@ -203,7 +268,7 @@ export function ShopPage() {
           <aside className="lg:col-span-3">
             <h2 className="mb-3 font-display text-sm font-bold text-ink">ক্যাটাগরি</h2>
             <ul className="space-y-1">
-              {CATEGORY_ITEMS.map((cat) => {
+              {dynamicCategories.map((cat) => {
                 const Icon = cat.icon;
                 const active =
                   cat.slug === "all"
@@ -215,7 +280,7 @@ export function ShopPage() {
                     <button
                       type="button"
                       onClick={() => handleCategoryChange(cat.slug)}
-                      className={`flex w-full items-center justify-between rounded-xl px-3 py-2 text-sm transition-colors ${
+                      className={`flex min-h-[44px] w-full items-center justify-between rounded-xl px-3 py-2 text-sm transition-colors ${
                         active
                           ? "border-2 border-black bg-[#073123] font-bold text-white ring-2 ring-black/25 shadow-[0_6px_18px_rgba(0,0,0,0.32)]"
                           : "border border-transparent text-ink-muted hover:border-[#19674D]/40 hover:bg-[#CBE5DC] hover:text-[#072B1F]"
@@ -243,7 +308,7 @@ export function ShopPage() {
             <button
               type="button"
               onClick={handleToggleSale}
-              className={`flex w-full items-center gap-2.5 rounded-xl px-3 py-2 text-sm transition-colors ${
+              className={`flex min-h-[44px] w-full items-center gap-2.5 rounded-xl px-3 py-2 text-sm transition-colors ${
                 onlySale
                   ? "border-2 border-black bg-[#073123] font-bold text-white ring-2 ring-black/25 shadow-[0_6px_18px_rgba(0,0,0,0.32)]"
                   : "border border-transparent text-ink-muted hover:border-[#19674D]/40 hover:bg-[#CBE5DC] hover:text-[#072B1F]"
@@ -268,15 +333,15 @@ export function ShopPage() {
               <input
                 id="shop-price-range"
                 type="range"
-                min={100}
+                min={MIN_PRODUCT_PRICE}
                 max={MAX_PRODUCT_PRICE}
-                step={50}
+                step={1}
                 value={maxPrice}
-                onChange={(e) => setMaxPrice(Number(e.target.value))}
-                className="w-full cursor-pointer accent-[#073123]"
+                onChange={(e) => handleMaxPriceChange(Number(e.target.value))}
+                className="min-h-[44px] w-full cursor-pointer accent-[#073123]"
               />
               <div className="flex justify-between text-[11px] font-medium text-ink-muted">
-                <span>{formatBDT(100)}</span>
+                <span>{formatBDT(MIN_PRODUCT_PRICE)}</span>
                 <span>{formatBDT(MAX_PRODUCT_PRICE)}</span>
               </div>
             </div>
@@ -293,8 +358,8 @@ export function ShopPage() {
                     <button
                       key={opt.value}
                       type="button"
-                      onClick={() => setMinRating(opt.value)}
-                      className={`flex w-full items-center gap-2 rounded-xl px-3 py-2 text-sm transition-colors ${
+                      onClick={() => handleRatingChange(opt.value)}
+                      className={`flex min-h-[44px] w-full items-center gap-2 rounded-xl px-3 py-2 text-sm transition-colors ${
                         active
                           ? "border-2 border-black bg-[#073123] font-bold text-white ring-2 ring-black/25 shadow-[0_6px_18px_rgba(0,0,0,0.32)]"
                           : "border border-transparent text-ink-muted hover:border-[#19674D]/40 hover:bg-[#CBE5DC] hover:text-[#072B1F]"
@@ -316,7 +381,7 @@ export function ShopPage() {
               <button
                 type="button"
                 onClick={handleResetFilters}
-                className="mt-5 flex w-full items-center justify-center rounded-full border border-[#19674D]/75 bg-[#C1E1D6] px-4 py-2 text-xs font-bold text-[#0D3326] hover:bg-[#B0D8CA] transition-colors"
+                className="mt-5 flex min-h-[44px] w-full items-center justify-center rounded-full border border-[#19674D]/75 bg-[#C1E1D6] px-4 py-2 text-xs font-bold text-[#0D3326] hover:bg-[#B0D8CA] transition-colors"
               >
                 সব ফিল্টার রিসেট করুন
               </button>
@@ -335,7 +400,7 @@ export function ShopPage() {
                 <button
                   type="button"
                   onClick={handleResetFilters}
-                  className="mt-4 inline-flex h-9 items-center justify-center rounded-full border border-[#19674D]/75 bg-[#C1E1D6] px-4 text-xs font-bold text-[#0D3326] hover:bg-[#B0D8CA] transition-colors"
+                  className="mt-4 inline-flex min-h-[44px] items-center justify-center rounded-full border border-[#19674D]/75 bg-[#C1E1D6] px-5 text-xs font-bold text-[#0D3326] hover:bg-[#B0D8CA] transition-colors"
                 >
                   সব ফিল্টার রিসেট করুন
                 </button>

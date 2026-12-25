@@ -18,6 +18,7 @@ import { CheckoutPage } from "@/pages/CheckoutPage";
 import { AccountPage } from "@/pages/AccountPage";
 import { AboutPage } from "@/pages/AboutPage";
 import { ContactPage } from "@/pages/ContactPage";
+import { AdminPage } from "@/pages/admin/AdminPage";
 
 function ScrollToTop() {
   const { pathname } = useLocation();
@@ -35,24 +36,64 @@ function NotFoundPage() {
         <h1 className="font-display text-2xl font-bold text-ink">
           পেজটি খুঁজে পাওয়া যায়নি
         </h1>
+        <h2 className="sr-only">বিকল্প লিংকসমূহ</h2>
         <p className="text-sm text-[#2A4D40]">
           আপনি যে ঠিকানায় যেতে চাচ্ছেন সেটি পরিবর্তন হয়েছে অথবা পাওয়া যায়নি।
         </p>
         <div className="flex flex-wrap justify-center gap-3 pt-2">
           <Link
             to="/"
-            className="inline-flex h-10 items-center justify-center rounded-full bg-[#0D3326] px-6 text-sm font-bold text-white hover:bg-[#19674D] transition-colors"
+            className="inline-flex min-h-[44px] items-center justify-center rounded-full bg-[#0D3326] px-6 text-sm font-bold text-white hover:bg-[#19674D] transition-colors"
           >
             হোমে ফিরুন
           </Link>
           <Link
             to="/shop"
-            className="inline-flex h-10 items-center justify-center rounded-full border border-[#19674D]/75 bg-mint-fine-grid-soft px-6 text-sm font-bold text-ink hover:bg-[#C1E1D6] transition-colors"
+            className="inline-flex min-h-[44px] items-center justify-center rounded-full border border-[#19674D]/75 bg-mint-fine-grid-soft px-6 text-sm font-bold text-ink hover:bg-[#C1E1D6] transition-colors"
           >
             সকল পণ্য দেখুন
           </Link>
         </div>
       </div>
+    </div>
+  );
+}
+
+function AppShell() {
+  const location = useLocation();
+  const isAdminRoute = location.pathname.startsWith("/admin");
+
+  if (isAdminRoute) {
+    return (
+      <Routes>
+        <Route path="/admin" element={<AdminPage />} />
+        <Route path="/admin/*" element={<AdminPage />} />
+      </Routes>
+    );
+  }
+
+  return (
+    <div className="flex min-h-screen flex-col text-ink">
+      <Header />
+      <main className="flex-1">
+        <BackButton />
+        <Routes>
+          <Route path="/" element={<HomePage />} />
+          <Route path="/shop" element={<ShopPage />} />
+          <Route path="/product/:id" element={<ProductDetailPage />} />
+          <Route path="/wishlist" element={<WishlistPage />} />
+          <Route path="/cart" element={<CartPage />} />
+          <Route path="/checkout" element={<CheckoutPage />} />
+          <Route path="/account" element={<AccountPage />} />
+          <Route path="/about" element={<AboutPage />} />
+          <Route path="/contact" element={<ContactPage />} />
+          <Route path="*" element={<NotFoundPage />} />
+        </Routes>
+      </main>
+      <Footer />
+      <CartSheet />
+      <QuickViewDialog />
+      <InvoiceDialog />
     </div>
   );
 }
@@ -63,28 +104,7 @@ export function App() {
       <MotionConfig reducedMotion="user">
         <StoreProvider>
           <ScrollToTop />
-          <div className="flex min-h-screen flex-col text-ink">
-            <Header />
-            <main className="flex-1">
-              <BackButton />
-              <Routes>
-                <Route path="/" element={<HomePage />} />
-                <Route path="/shop" element={<ShopPage />} />
-                <Route path="/product/:id" element={<ProductDetailPage />} />
-                <Route path="/wishlist" element={<WishlistPage />} />
-                <Route path="/cart" element={<CartPage />} />
-                <Route path="/checkout" element={<CheckoutPage />} />
-                <Route path="/account" element={<AccountPage />} />
-                <Route path="/about" element={<AboutPage />} />
-                <Route path="/contact" element={<ContactPage />} />
-                <Route path="*" element={<NotFoundPage />} />
-              </Routes>
-            </main>
-            <Footer />
-            <CartSheet />
-            <QuickViewDialog />
-            <InvoiceDialog />
-          </div>
+          <AppShell />
           <Toaster position="bottom-right" richColors />
         </StoreProvider>
       </MotionConfig>

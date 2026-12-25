@@ -1,7 +1,7 @@
 import { useEffect, useState } from "react";
 import { Link, useNavigate, useParams } from "react-router-dom";
+import { toast } from "sonner";
 import { ArrowRight, Check, Heart, Minus, Plus, ShieldCheck, ShoppingBag, Star, Truck } from "lucide-react";
-import { PRODUCTS } from "@/data/products";
 import { useStore } from "@/context/StoreContext";
 import { formatBDT, toBengaliNumber } from "@/lib/utils";
 import { Badge } from "@/components/ui/Badge";
@@ -12,35 +12,76 @@ import { ProductCard } from "@/components/ProductCard";
 export function ProductDetailPage() {
   const { id } = useParams();
   const navigate = useNavigate();
-  const { addToCart, toggleWishlist, isWishlisted } = useStore();
+  const { products, addToCart, toggleWishlist, isWishlisted, refreshSiteData } = useStore();
 
   const product =
-    PRODUCTS.find((p) => String(p.id) === id) ||
-    PRODUCTS.find((p) => p.slug === id);
+    products.find((p) => String(p.id) === id) ||
+    products.find((p) => p.slug === id);
 
   const [selectedVariant, setSelectedVariant] = useState("");
   const [quantity, setQuantity] = useState(1);
   const [activeImage, setActiveImage] = useState("");
   const [activeAction, setActiveAction] = useState<"cart" | "order">("order");
+  const [activeTab, setActiveTab] = useState("description");
+  const [revAuthor, setRevAuthor] = useState("");
+  const [revLocation, setRevLocation] = useState("");
+  const [revRating, setRevRating] = useState(5);
+  const [revComment, setRevComment] = useState("");
+  const [revSubmitting, setRevSubmitting] = useState(false);
+
+  const handleSubmitReview = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!product) return;
+    setRevSubmitting(true);
+    try {
+      const res = await fetch(`/api/products/${product.id}/reviews`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          author: revAuthor,
+          location: revLocation || "বাংলাদেশ",
+          rating: revRating,
+          comment: revComment,
+        }),
+      });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) {
+        throw new Error(data?.error || "রিভিউ পাঠানো যায়নি");
+      }
+      setRevAuthor("");
+      setRevLocation("");
+      setRevRating(5);
+      setRevComment("");
+      await refreshSiteData();
+      toast.success("আপনার মূল্যবান রিভিউয়ের জন্য ধন্যবাদ!");
+    } catch (err: any) {
+      toast.error(err.message || "রিভিউ পাঠানো যায়নি");
+    } finally {
+      setRevSubmitting(false);
+    }
+  };
 
   useEffect(() => {
     if (product) {
       setSelectedVariant(product.default_variant || product.variants[0]?.label || "");
       setActiveImage(product.images[0] || product.thumbnail);
       setQuantity(1);
+      setActiveAction("order");
+      setActiveTab("description");
     }
-  }, [product]);
+  }, [id, product]);
 
   if (!product) {
     return (
       <div className="mx-auto max-w-3xl px-4 py-20 text-center">
         <h1 className="font-display text-2xl font-bold text-ink">পণ্যটি পাওয়া যায়নি</h1>
+        <h2 className="sr-only">পণ্য অনুসন্ধান পরামর্শ</h2>
         <p className="mt-2 text-sm text-ink-muted">
           দুঃখিত, আপনি যে পণ্যটি খুঁজছেন তা পাওয়া যায়নি।
         </p>
         <Link
           to="/shop"
-          className="mt-6 inline-flex h-10 items-center justify-center rounded-md bg-forest px-6 text-sm font-medium text-paper hover:bg-forest-light transition-colors"
+          className="mt-6 inline-flex min-h-[44px] items-center justify-center rounded-md bg-forest px-6 text-sm font-medium text-paper hover:bg-forest-light transition-colors"
         >
           সকল পণ্য দেখুন
         </Link>
@@ -53,8 +94,9 @@ export function ProductDetailPage() {
   const activePrice = activeVariant ? activeVariant.price : product.price;
   const activeRegular = activeVariant ? activeVariant.regular_price : product.regular_price;
   const wished = isWishlisted(product.id);
+  const inStock = product.in_stock;
 
-  const related = PRODUCTS.filter(
+  const related = products.filter(
     (p) =>
       p.id !== product.id &&
       p.category_slugs.some((slug) => product.category_slugs.includes(slug)),
@@ -65,7 +107,7 @@ export function ProductDetailPage() {
       ? related
       : [
           ...related,
-          ...PRODUCTS.filter((p) => p.id !== product.id && !related.includes(p)).slice(
+          ...products.filter((p) => p.id !== product.id && !related.includes(p)).slice(
             0,
             4 - related.length,
           ),
@@ -74,10 +116,10 @@ export function ProductDetailPage() {
   return (
     <div className="mx-auto max-w-7xl px-4 py-10 sm:px-6 lg:px-8">
       {/* Breadcrumb */}
-      <nav aria-label="ব্রেডক্রাম্ব" className="mb-6 flex flex-wrap items-center gap-2 text-xs font-medium text-[#2A4D40]">
-        <Link to="/" className="hover:text-[#073123]">হোম</Link>
+      <nav aria-label="ব্রেডক্রাম্ব" className="mb-6 flex flex-wrap items-center gap-1 text-xs font-medium text-[#2A4D40]">
+        <Link to="/" className="inline-flex min-h-[44px] min-w-[44px] items-center justify-center px-1.5 hover:text-[#073123]">হোম</Link>
         <span>/</span>
-        <Link to="/shop" className="hover:text-[#073123]">সকল পণ্য</Link>
+        <Link to="/shop" className="inline-flex min-h-[44px] min-w-[44px] items-center justify-center px-1.5 hover:text-[#073123]">সকল পণ্য</Link>
         <span>/</span>
         <span className="font-bold text-[#073123]">{product.name}</span>
       </nav>
@@ -144,10 +186,14 @@ export function ProductDetailPage() {
                 {formatBDT(activeRegular)} টাকা
               </span>
             )}
-            {product.in_stock && (
+            {inStock ? (
               <span className="ml-auto inline-flex items-center gap-1 text-xs font-semibold text-forest">
                 <Check className="h-3.5 w-3.5" />
                 স্টকে আছে
+              </span>
+            ) : (
+              <span className="ml-auto inline-flex items-center gap-1 text-xs font-semibold text-red-700">
+                স্টক শেষ
               </span>
             )}
           </div>
@@ -165,7 +211,7 @@ export function ProductDetailPage() {
                     key={v.label}
                     type="button"
                     onClick={() => setSelectedVariant(v.label)}
-                    className={`rounded-lg px-4 py-2 text-sm font-bold transition-colors ${
+                    className={`min-h-[44px] rounded-lg px-4 py-2 text-sm font-bold transition-colors ${
                       v.label === selectedVariant
                         ? "border-2 border-black bg-[#073123] text-white ring-2 ring-black/20 shadow-[0_4px_14px_rgba(0,0,0,0.28)]"
                         : "border border-[#19674D]/75 bg-mint-fine-grid-soft text-[#0D3326] hover:bg-[#DCECE7]"
@@ -179,23 +225,23 @@ export function ProductDetailPage() {
           )}
 
           <div className="mt-6 flex flex-wrap items-center gap-3">
-            <div className="inline-flex h-11 items-center rounded-full border border-[#19674D]/75 bg-mint-fine-grid-soft px-1">
+            <div className="inline-flex min-h-[44px] items-center rounded-full border border-[#19674D]/75 bg-mint-fine-grid-soft px-1">
               <button
                 type="button"
                 aria-label="পরিমাণ কমান"
                 onClick={() => setQuantity((q) => Math.max(1, q - 1))}
-                className="px-3 text-ink hover:text-forest"
+                className="inline-flex min-h-[44px] min-w-[44px] items-center justify-center text-ink hover:text-forest"
               >
                 <Minus className="h-4 w-4" />
               </button>
-              <span className="w-10 text-center text-sm font-semibold">
+              <span className="w-8 text-center text-sm font-semibold">
                 {toBengaliNumber(quantity)}
               </span>
               <button
                 type="button"
                 aria-label="পরিমাণ বাড়ান"
-                onClick={() => setQuantity((q) => q + 1)}
-                className="px-3 text-ink hover:text-forest"
+                onClick={() => setQuantity((q) => Math.min(999, q + 1))}
+                className="inline-flex min-h-[44px] min-w-[44px] items-center justify-center text-ink hover:text-forest"
               >
                 <Plus className="h-4 w-4" />
               </button>
@@ -204,29 +250,33 @@ export function ProductDetailPage() {
             <Button
               size="lg"
               variant="outline"
+              disabled={!inStock}
               className={`flex-1 min-w-[150px] font-bold transition-colors ${
                 activeAction === "cart"
                   ? "border-2 border-black bg-[#073123] text-white ring-2 ring-black/20 shadow-[0_4px_14px_rgba(0,0,0,0.28)] hover:bg-[#135D44]"
                   : "border border-[#19674D]/75 bg-mint-fine-grid-soft text-[#0D3326] hover:bg-[#C1E1D6]"
               }`}
               onClick={() => {
+                if (!inStock) return;
                 setActiveAction("cart");
                 addToCart(product.id, selectedVariant, quantity, false);
               }}
             >
               <ShoppingBag className="h-4 w-4" />
-              <span>কার্টে যোগ করুন</span>
+              <span>{inStock ? "কার্টে যোগ করুন" : "স্টক শেষ"}</span>
             </Button>
 
             <Button
               size="lg"
               variant="outline"
+              disabled={!inStock}
               className={`flex-1 min-w-[165px] font-bold transition-colors ${
                 activeAction === "order"
                   ? "border-2 border-black bg-[#073123] text-white ring-2 ring-black/20 shadow-[0_4px_14px_rgba(0,0,0,0.28)] hover:bg-[#135D44]"
                   : "border border-[#19674D]/75 bg-mint-fine-grid-soft text-[#0D3326] hover:bg-[#C1E1D6]"
               }`}
               onClick={() => {
+                if (!inStock) return;
                 setActiveAction("order");
                 addToCart(product.id, selectedVariant, quantity, false);
                 navigate("/checkout");
@@ -241,7 +291,7 @@ export function ProductDetailPage() {
               variant="outline"
               aria-label={wished ? "পছন্দের তালিকা থেকে সরান" : "পছন্দের তালিকায় যোগ করুন"}
               onClick={() => toggleWishlist(product.id)}
-              className={wished ? "border-ochre/40 text-ochre" : ""}
+              className={`min-h-[44px] min-w-[44px] ${wished ? "border-ochre/40 text-ochre" : ""}`}
             >
               <Heart className={`h-4 w-4 ${wished ? "fill-current" : ""}`} />
             </Button>
@@ -268,7 +318,7 @@ export function ProductDetailPage() {
 
       {/* Tabs: Description & Reviews */}
       <div className="mt-14 border-t border-stone-border pt-10">
-        <Tabs defaultValue="description">
+        <Tabs value={activeTab} onValueChange={setActiveTab}>
           <TabsList>
             <TabsTrigger value="description">বিস্তারিত বিবরণ</TabsTrigger>
             <TabsTrigger value="reviews">
@@ -282,7 +332,54 @@ export function ProductDetailPage() {
             </div>
           </TabsContent>
 
-          <TabsContent value="reviews" className="space-y-4">
+          <TabsContent value="reviews" className="space-y-6">
+            <form
+              onSubmit={handleSubmitReview}
+              className="rounded-2xl border border-[#19674D]/75 bg-mint-fine-grid p-5 shadow-sm space-y-3"
+            >
+              <h3 className="font-display text-base font-bold text-ink">আপনার রিভিউ লিখুন</h3>
+              <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
+                <input
+                  required
+                  value={revAuthor}
+                  onChange={(e) => setRevAuthor(e.target.value)}
+                  placeholder="আপনার নাম *"
+                  className="h-10 rounded-xl border border-[#19674D]/60 bg-white px-3 text-sm"
+                />
+                <input
+                  value={revLocation}
+                  onChange={(e) => setRevLocation(e.target.value)}
+                  placeholder="এলাকা (যেমন: ধানমন্ডি, ঢাকা)"
+                  className="h-10 rounded-xl border border-[#19674D]/60 bg-white px-3 text-sm"
+                />
+                <select
+                  aria-label="রেটিং"
+                  value={revRating}
+                  onChange={(e) => setRevRating(Number(e.target.value))}
+                  className="h-10 rounded-xl border border-[#19674D]/60 bg-white px-3 text-sm font-bold"
+                >
+                  {[5, 4, 3, 2, 1].map((n) => (
+                    <option key={n} value={n}>{toBengaliNumber(n)} স্টার</option>
+                  ))}
+                </select>
+              </div>
+              <textarea
+                required
+                rows={2}
+                value={revComment}
+                onChange={(e) => setRevComment(e.target.value)}
+                placeholder="পণ্যটি সম্পর্কে আপনার অভিজ্ঞতা লিখুন *"
+                className="w-full rounded-xl border border-[#19674D]/60 bg-white px-3 py-2 text-sm"
+              />
+              <button
+                type="submit"
+                disabled={revSubmitting}
+                className="inline-flex h-10 items-center justify-center rounded-full bg-[#0D3B2C] px-5 text-xs font-bold text-white hover:bg-[#175742] disabled:opacity-50"
+              >
+                {revSubmitting ? "পাঠানো হচ্ছে..." : "রিভিউ জমা দিন"}
+              </button>
+            </form>
+
             {product.reviews.length === 0 ? (
               <p className="rounded-2xl border border-[#19674D]/75 bg-mint-fine-grid p-6 text-sm text-ink-muted">
                 এই পণ্যে এখনো কোনো রিভিউ যোগ হয়নি।

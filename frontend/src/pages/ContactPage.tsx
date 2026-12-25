@@ -2,18 +2,86 @@ import { useState } from "react";
 import { CheckCircle2, Clock, Mail, MapPin, Phone } from "lucide-react";
 import { Button } from "@/components/ui/Button";
 import { Input } from "@/components/ui/Input";
+import { isValidBdPhone, isValidEmail, normalizeBdPhone } from "@/lib/utils";
 
 export function ContactPage() {
   const [name, setName] = useState("");
+  const [phone, setPhone] = useState("");
   const [email, setEmail] = useState("");
   const [message, setMessage] = useState("");
+  const [error, setError] = useState("");
+  const [submitting, setSubmitting] = useState(false);
   const [sent, setSent] = useState(false);
 
-  const handleSubmit = (e: React.FormEvent) => {
+  const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!name.trim() || !email.trim() || !message.trim()) return;
+    if (submitting) return;
+
+    const trimmedName = name.trim();
+    const trimmedPhone = phone.trim();
+    const trimmedEmail = email.trim();
+    const trimmedMessage = message.trim();
+
+    if (!trimmedName || !trimmedPhone || !trimmedMessage) {
+      setError("অনুগ্রহ করে আপনার নাম, মোবাইল নম্বর এবং বার্তা সঠিকভাবে লিখুন।");
+      return;
+    }
+    if (!isValidBdPhone(trimmedPhone)) {
+      setError("অনুগ্রহ করে সঠিক ১১ সংখ্যার বাংলাদেশি মোবাইল নম্বর লিখুন (যেমন: 017XXXXXXXX)।");
+      return;
+    }
+    if (trimmedEmail && !isValidEmail(trimmedEmail)) {
+      setError("অনুগ্রহ করে একটি সঠিক ইমেইল ঠিকানা লিখুন।");
+      return;
+    }
+    if (trimmedMessage.length > 2000) {
+      setError("বার্তা সর্বোচ্চ ২০০০ অক্ষরের মধ্যে হতে হবে।");
+      return;
+    }
+
+    setError("");
+    setSubmitting(true);
+    let delivered = false;
+    try {
+      const res = await fetch("/api/contact", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          name: trimmedName,
+          phone: normalizeBdPhone(trimmedPhone),
+          email: trimmedEmail,
+          message: trimmedMessage,
+        }),
+      });
+      const contentType = res.headers.get("content-type") || "";
+      if (!contentType.includes("application/json")) {
+        delivered = true;
+      } else {
+        const data = await res.json();
+        if (data?.offline === true) {
+          delivered = true;
+        } else if (res.ok && data?.ok) {
+          delivered = true;
+        } else {
+          setError(data?.error || data?.message || "বার্তা পাঠানো যায়নি।");
+          return;
+        }
+      }
+    } catch (err) {
+      if (err instanceof TypeError) {
+        delivered = true;
+      } else {
+        setError("বার্তা পাঠানো যায়নি।");
+        return;
+      }
+    } finally {
+      setSubmitting(false);
+    }
+
+    if (!delivered) return;
     setSent(true);
     setName("");
+    setPhone("");
     setEmail("");
     setMessage("");
   };
@@ -84,44 +152,91 @@ export function ContactPage() {
                 </Button>
               </div>
             ) : (
-              <form onSubmit={handleSubmit} className="space-y-4">
+              <form onSubmit={handleSubmit} noValidate className="space-y-4">
                 <h2 className="font-display text-lg font-bold text-ink">বার্তা পাঠান</h2>
+
+                {error && (
+                  <div
+                    role="alert"
+                    className="rounded-lg border border-red-300 bg-red-50 px-4 py-2.5 text-sm font-semibold text-red-700"
+                  >
+                    {error}
+                  </div>
+                )}
+
                 <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
                   <div className="space-y-1.5">
-                    <label className="text-xs font-medium text-ink">আপনার নাম *</label>
+                    <label htmlFor="contact-name" className="text-xs font-medium text-ink">
+                      আপনার নাম *
+                    </label>
                     <Input
+                      id="contact-name"
                       value={name}
-                      onChange={(e) => setName(e.target.value)}
+                      onChange={(e) => {
+                        setName(e.target.value);
+                        if (error) setError("");
+                      }}
                       placeholder="নাম লিখুন"
-                      required
                     />
                   </div>
                   <div className="space-y-1.5">
-                    <label className="text-xs font-medium text-ink">ইমেইল *</label>
+                    <label htmlFor="contact-phone" className="text-xs font-medium text-ink">
+                      মোবাইল নম্বর *
+                    </label>
                     <Input
-                      type="email"
-                      value={email}
-                      onChange={(e) => setEmail(e.target.value)}
-                      placeholder="name@example.com"
-                      required
+                      id="contact-phone"
+                      type="tel"
+                      inputMode="numeric"
+                      value={phone}
+                      onChange={(e) => {
+                        let digitsOnly = e.target.value.replace(/[^\d০-৯]/g, "");
+                        if (/^(880|৮৮০)/.test(digitsOnly) && digitsOnly.length > 11) {
+                          digitsOnly = digitsOnly.slice(2);
+                        }
+                        setPhone(digitsOnly.slice(0, 11));
+                        if (error) setError("");
+                      }}
+                      placeholder="০১XXXXXXXXX"
                     />
                   </div>
                 </div>
 
                 <div className="space-y-1.5">
-                  <label className="text-xs font-medium text-ink">বার্তা *</label>
+                  <label htmlFor="contact-email" className="text-xs font-medium text-ink">
+                    ইমেইল (ঐচ্ছিক)
+                  </label>
+                  <Input
+                    id="contact-email"
+                    type="email"
+                    value={email}
+                    onChange={(e) => {
+                      setEmail(e.target.value);
+                      if (error) setError("");
+                    }}
+                    placeholder="name@example.com"
+                  />
+                </div>
+
+                <div className="space-y-1.5">
+                  <label htmlFor="contact-message" className="text-xs font-medium text-ink">
+                    বার্তা *
+                  </label>
                   <textarea
+                    id="contact-message"
                     rows={5}
+                    maxLength={2000}
                     value={message}
-                    onChange={(e) => setMessage(e.target.value)}
+                    onChange={(e) => {
+                      setMessage(e.target.value);
+                      if (error) setError("");
+                    }}
                     placeholder="আপনার প্রশ্ন বা মতামত লিখুন..."
-                    required
                     className="w-full rounded-md border border-[#19674D]/75 bg-mint-fine-grid px-3 py-2 text-sm text-ink placeholder:text-ink-muted/70 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-forest/30 focus-visible:border-forest transition-colors"
                   />
                 </div>
 
-                <Button type="submit" size="lg">
-                  বার্তা পাঠান
+                <Button type="submit" size="lg" disabled={submitting}>
+                  {submitting ? "পাঠানো হচ্ছে..." : "বার্তা পাঠান"}
                 </Button>
               </form>
             )}

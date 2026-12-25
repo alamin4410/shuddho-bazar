@@ -1,19 +1,22 @@
 import { Link } from "react-router-dom";
 import { FlaskConical, Handshake, Leaf, Wheat } from "lucide-react";
+import { useStore } from "@/context/StoreContext";
 
 export function AboutPage() {
+  const { siteSettings } = useStore();
+  const { about } = siteSettings;
   return (
     <div className="mx-auto max-w-7xl px-4 py-12 sm:px-6 lg:px-8 space-y-14">
       <section className="grid grid-cols-1 items-center gap-10 lg:grid-cols-12">
         <div className="lg:col-span-6 space-y-5">
           <h1 className="font-display text-3xl font-bold leading-snug text-ink sm:text-4xl">
-            প্রান্তিক খামারিদের পরিশ্রম ও খাঁটি স্বাদের সেতুবন্ধন
+            {about.heading}
           </h1>
           <p className="text-base font-semibold leading-relaxed text-ink-muted sm:text-[17px]">
-            শুদ্ধ বাজারের যাত্রা শুরু হয়েছে একটি সহজ বিশ্বাস থেকে — প্রতিটি পরিবারের পাতে নিরাপদ ও ভেজালমুক্ত খাবার পৌঁছে দেওয়া। আমরা কোনো মধ্যস্বত্বভোগী ছাড়া সরাসরি কৃষক ও খামারিদের কাছ থেকে পণ্য সংগ্রহ করি।
+            {about.storyParagraph1}
           </p>
           <p className="text-base font-semibold leading-relaxed text-ink-muted sm:text-[17px]">
-            সিরাজগঞ্জ ও পাবনার গাওয়া ঘি, সুন্দরবনের মৌয়ালদের সংগৃহীত মধু, রাজশাহীর কাঠের ঘানি ভাঙা সরিষার তেল এবং সিলেটের বাগানের সতেজ চা আমাদের প্রতিটি পণ্যে প্রকৃতির আসল ঘ্রাণ ধরে রাখে।
+            {about.storyParagraph2}
           </p>
           <div className="pt-2">
             <Link

@@ -2,11 +2,13 @@
   "name": "shuddho-bazar",
   "version": "1.0.0",
   "private": true,
-  "description": "শুদ্ধ বাজার (Shuddho Bazar) — Full-stack Organic Food E-Commerce Platform",
+  "description": "শুদ্ধ বাজার (Shuddho Bazar) — Full-stack Organic Food E-Commerce & Admin Platform",
   "scripts": {
     "db:seed": "node database/seed.mjs",
     "dev:backend": "npm --prefix backend run dev",
     "dev:frontend": "npm --prefix frontend run dev",
-    "build:frontend": "npm --prefix frontend run build"
+    "test:backend": "npm --prefix backend test",
+    "build:frontend": "npm --prefix frontend run build",
+    "deploy": "npm --prefix frontend run build && npx wrangler deploy"
   }
 }

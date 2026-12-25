@@ -1,0 +1,623 @@
+import { after, before, describe, it } from "node:test";
+import assert from "node:assert/strict";
+import fs from "node:fs";
+import os from "node:os";
+import path from "node:path";
+import { spawnSync } from "node:child_process";
+import { DatabaseSync } from "node:sqlite";
+import { fileURLToPath } from "node:url";
+
+const __dirname = path.dirname(fileURLToPath(import.meta.url));
+const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), "shuddho-bazar-test-"));
+const testDbPath = path.join(tmpDir, "test_shuddho.db");
+
+process.env.DATABASE_PATH = testDbPath;
+process.env.ADMIN_API_KEY = "test-admin-secret";
+process.env.CORS_ORIGIN = "http://localhost:5173";
+
+const { db } = await import("../src/db/database.js");
+const { app } = await import("../src/server.js");
+
+let server;
+let baseUrl;
+
+before(async () => {
+  // Seed products, variants, coupons, and ORD-1042 into temp DB
+  const productsTsPath = path.resolve(__dirname, "..", "..", "frontend", "src", "data", "products.ts");
+  const rawTs = fs.readFileSync(productsTsPath, "utf8");
+  const marker = "export const PRODUCTS: Product[] = ";
+  const products = JSON.parse(rawTs.slice(rawTs.indexOf(marker) + marker.length).trim().replace(/;\s*$/, ""));
+
+  const insertProduct = db.prepare(`
+    INSERT INTO products (
+      id, name, slug, price, regular_price, on_sale, discount_percent,
+      category_slug, category_name, thumbnail, rating, review_count,
+      in_stock, origin, default_variant, short_description, description
+    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+  `);
+  const insertVariant = db.prepare(`
+    INSERT INTO product_variants (product_id, label, price, regular_price)
+    VALUES (?, ?, ?, ?)
+  `);
+
+  for (const p of products) {
+    insertProduct.run(
+      p.id,
+      p.name,
+      p.slug,
+      p.price,
+      p.regular_price,
+      p.on_sale ? 1 : 0,
+      p.discount_percent || 0,
+      p.category_slugs[0] || "ghee",
+      p.categories[0] || "পণ্য",
+      p.thumbnail,
+      p.rating || 4.8,
+      p.review_count || 12,
+      p.in_stock ? 1 : 0,
+      p.origin || "বাংলাদেশ",
+      p.default_variant || "৫০০ গ্রাম",
+      p.short_description || "",
+      p.description || ""
+    );
+    for (const v of p.variants || []) {
+      insertVariant.run(p.id, v.label, v.price, v.regular_price);
+    }
+  }
+
+  // Insert an out-of-stock test product for negative testing
+  insertProduct.run(
+    9999,
+    "স্টক শেষ পরীক্ষামূলক পণ্য",
+    "out-of-stock-test",
+    300,
+    300,
+    0,
+    0,
+    "ghee",
+    "খাঁটি ঘি",
+    "/images/hd/ghee-hd-1.jpg",
+    4.5,
+    1,
+    0,
+    "পাবনা",
+    "৫০০ গ্রাম",
+    "",
+    ""
+  );
+  insertVariant.run(9999, "৫০০ গ্রাম", 300, 300);
+
+  db.prepare("INSERT INTO coupons (code, type, value, active) VALUES (?, ?, ?, 1)").run("SHUDDHO10", "percent", 10);
+  db.prepare("INSERT INTO coupons (code, type, value, active) VALUES (?, ?, ?, 1)").run("FREEDEL", "free_shipping", 0);
+
+  db.prepare(`
+    INSERT INTO orders (
+      id, order_date, status, subtotal, discount, shipping, total, coupon,
+      customer_name, customer_phone, customer_email, customer_address,
+      delivery_area, payment_method, courier, tracking_code, estimated_delivery, note
+    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+  `).run(
+    "ORD-1042",
+    "১৮ ডিসেম্বর, ২০২৬",
+    "ডেলিভারি সম্পন্ন",
+    1560,
+    156,
+    60,
+    1464,
+    "SHUDDHO10",
+    "রাশেদুল করিম",
+    "01711223344",
+    "rashed@example.com",
+    "বাড়ি ১৪, রোড ৬, ধানমন্ডি, ঢাকা-১২০৫",
+    "dhaka",
+    "bkash",
+    "Steadfast Express",
+    "SF-BD-894210",
+    "ডেলিভারি সম্পন্ন",
+    ""
+  );
+  db.prepare(
+    "INSERT INTO order_items (order_id, product_id, name, variant_label, quantity, unit_price, thumbnail) VALUES (?, ?, ?, ?, ?, ?, ?)"
+  ).run("ORD-1042", 1058, "পাবনা ডেইরি বিশুদ্ধ ঘি", "৫০০ গ্রাম", 1, 560, "/images/hd/ghee-hd-1.jpg");
+
+  await new Promise((resolve) => {
+    server = app.listen(0, "127.0.0.1", () => {
+      const addr = server.address();
+      baseUrl = `http://127.0.0.1:${addr.port}`;
+      resolve();
+    });
+  });
+});
+
+after(async () => {
+  await new Promise((resolve) => server.close(resolve));
+  db.close();
+  fs.rmSync(tmpDir, { recursive: true, force: true });
+});
+
+describe("SQLite Integrity & Backend API", () => {
+  it("enforces PRAGMA foreign_keys = ON and migrates legacy orders columns idempotently", async () => {
+    const fk = db.prepare("PRAGMA foreign_keys").get();
+    assert.equal(fk.foreign_keys, 1);
+
+    assert.throws(() => {
+      db.prepare(
+        "INSERT INTO order_items (order_id, product_id, name, variant_label, quantity, unit_price) VALUES (?, ?, ?, ?, ?, ?)"
+      ).run("ORD-MISSING", 1058, "Test", "৫০০ গ্রাম", 1, 100);
+    });
+
+    // Verify migrated columns exist on orders table
+    const cols = new Set(db.prepare("PRAGMA table_info(orders)").all().map((c) => c.name));
+    for (const col of [
+      "division",
+      "district",
+      "upazila",
+      "union_name",
+      "payment_number",
+      "payment_trx_id",
+      "courier",
+      "tracking_code",
+      "estimated_delivery",
+      "timeline",
+    ]) {
+      assert.ok(cols.has(col), `Expected column ${col} on orders`);
+    }
+  });
+
+  it("returns health and products", async () => {
+    const res = await fetch(`${baseUrl}/api/health`);
+    assert.equal(res.status, 200);
+    const data = await res.json();
+    assert.equal(data.status, "ok");
+    assert.ok(data.products >= 27);
+  });
+
+  it("ignores tampered client prices/totals and applies post-discount net shipping", async () => {
+    // Product 1271 variant "১ কেজি" is 500 BDT; qty 3 -> subtotal 1500
+    // With SHUDDHO10 (10%), discount = 150, net = 1350 (< 1500) -> Dhaka shipping = 60, total = 1410
+    const res = await fetch(`${baseUrl}/api/orders`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        id: "ORD-TAMPERED",
+        subtotal: 1,
+        discount: 999,
+        shipping: 0,
+        total: 1,
+        coupon: "SHUDDHO10",
+        items: [{ productId: 1271, variantLabel: "১ কেজি", quantity: 3, unitPrice: 1 }],
+        customer: {
+          name: "টেস্ট ক্রেতা",
+          phone: "০১৭১২৩৪৫৬৭৮",
+          address: "বাড়ি ১০, ধানমন্ডি, ঢাকা",
+          area: "dhaka",
+          paymentMethod: "cod",
+        },
+      }),
+    });
+    assert.equal(res.status, 201);
+    const body = await res.json();
+    assert.equal(body.id, "ORD-1043");
+    assert.equal(body.order.subtotal, 1500);
+    assert.equal(body.order.discount, 150);
+    assert.equal(body.order.shipping, 60);
+    assert.equal(body.order.total, 1410);
+    assert.equal(body.order.customer.phone, "01712345678");
+  });
+
+  it("generates sequential ORD-xxxx IDs and grants free shipping when net >= 1500 or FREEDEL", async () => {
+    const res = await fetch(`${baseUrl}/api/orders`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        coupon: "FREEDEL",
+        items: [{ productId: 1271, variantLabel: "১ কেজি", quantity: 1 }],
+        customer: {
+          name: "ফ্রি ডেলিভারি ক্রেতা",
+          phone: "01812345678",
+          address: "চট্টগ্রাম",
+          area: "outside",
+          paymentMethod: "bkash",
+          paymentNumber: "01812345678",
+          paymentTrxId: "TRX12345",
+        },
+      }),
+    });
+    assert.equal(res.status, 201);
+    const body = await res.json();
+    assert.equal(body.id, "ORD-1044");
+    assert.equal(body.order.subtotal, 500);
+    assert.equal(body.order.discount, 0);
+    assert.equal(body.order.shipping, 0);
+    assert.equal(body.order.total, 500);
+    assert.equal(body.order.customer.paymentTrxId, "TRX12345");
+  });
+
+  it("rejects negative/invalid quantities, out-of-stock products, and rolls back transaction atomically", async () => {
+    const beforeCount = db.prepare("SELECT COUNT(*) AS c FROM orders").get().c;
+
+    const negRes = await fetch(`${baseUrl}/api/orders`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        items: [{ productId: 1271, variantLabel: "১ কেজি", quantity: -2 }],
+        customer: {
+          name: "টেস্ট",
+          phone: "01712345678",
+          address: "ঢাকা",
+          area: "dhaka",
+          paymentMethod: "cod",
+        },
+      }),
+    });
+    assert.equal(negRes.status, 400);
+
+    // First item valid, second item out of stock -> transaction must roll back completely
+    const oosRes = await fetch(`${baseUrl}/api/orders`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        items: [
+          { productId: 1271, variantLabel: "১ কেজি", quantity: 1 },
+          { productId: 9999, variantLabel: "৫০০ গ্রাম", quantity: 1 },
+        ],
+        customer: {
+          name: "টেস্ট",
+          phone: "01712345678",
+          address: "ঢাকা",
+          area: "dhaka",
+          paymentMethod: "cod",
+        },
+      }),
+    });
+    assert.equal(oosRes.status, 400);
+
+    const afterCount = db.prepare("SELECT COUNT(*) AS c FROM orders").get().c;
+    assert.equal(afterCount, beforeCount);
+  });
+
+  it("protects PII on GET /api/orders and GET /api/orders/:id", async () => {
+    const unauthList = await fetch(`${baseUrl}/api/orders`);
+    assert.equal(unauthList.status, 401);
+
+    const adminList = await fetch(`${baseUrl}/api/orders`, {
+      headers: { "X-Admin-Key": "test-admin-secret" },
+    });
+    assert.equal(adminList.status, 200);
+    const ordersList = await adminList.json();
+    assert.ok(ordersList.length >= 3);
+
+    const noPhone = await fetch(`${baseUrl}/api/orders/ORD-1042`);
+    assert.equal(noPhone.status, 401);
+
+    const wrongPhone = await fetch(`${baseUrl}/api/orders/ORD-1042?phone=01999999999`);
+    assert.equal(wrongPhone.status, 403);
+
+    const rightPhone = await fetch(`${baseUrl}/api/orders/ORD-1042?phone=01711223344`);
+    assert.equal(rightPhone.status, 200);
+    const orderData = await rightPhone.json();
+    assert.equal(orderData.id, "ORD-1042");
+    assert.equal(orderData.shipping, 60);
+    assert.equal(orderData.total, 1464);
+  });
+
+  it("allows phone-verified cancel only for প্রক্রিয়াধীন orders", async () => {
+    // ORD-1042 is ডেলিভারি সম্পন্ন -> 409
+    const deliveredCancel = await fetch(`${baseUrl}/api/orders/ORD-1042/cancel`, {
+      method: "PATCH",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ phone: "01711223344" }),
+    });
+    assert.equal(deliveredCancel.status, 409);
+
+    // ORD-1043 wrong phone -> 403
+    const wrongPhoneCancel = await fetch(`${baseUrl}/api/orders/ORD-1043/cancel`, {
+      method: "PATCH",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ phone: "01999999999" }),
+    });
+    assert.equal(wrongPhoneCancel.status, 403);
+
+    // ORD-1043 right phone (in Bengali digits) -> 200
+    const okCancel = await fetch(`${baseUrl}/api/orders/ORD-1043/cancel`, {
+      method: "PATCH",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ phone: "০১৭১২৩৪৫৬৭৮" }),
+    });
+    assert.equal(okCancel.status, 200);
+    const canceled = await okCancel.json();
+    assert.equal(canceled.status, "বাতিল");
+  });
+
+  it("validates contact messages and rejects whitespace/oversized payloads", async () => {
+    const emptyRes = await fetch(`${baseUrl}/api/contact`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ name: "   ", phone: "01712345678", message: "hello" }),
+    });
+    assert.equal(emptyRes.status, 400);
+
+    const longRes = await fetch(`${baseUrl}/api/contact`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        name: "আরিফ",
+        phone: "01712345678",
+        message: "ক".repeat(2001),
+      }),
+    });
+    assert.equal(longRes.status, 400);
+
+    const validRes = await fetch(`${baseUrl}/api/contact`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        name: "আরিফুর রহমান",
+        phone: "০১৭১২৩৪৫৬৭৮",
+        email: "arif@example.com",
+        message: "পণ্য সম্পর্কে জানতে চাই।",
+      }),
+    });
+    assert.equal(validRes.status, 201);
+    const saved = await validRes.json();
+    assert.equal(saved.ok, true);
+  });
+
+  it("enforces CORS origin restriction and returns JSON on 404/malformed JSON", async () => {
+    const evilCors = await fetch(`${baseUrl}/api/health`, {
+      headers: { Origin: "https://evil.example.com" },
+    });
+    assert.equal(evilCors.headers.get("access-control-allow-origin"), null);
+
+    const goodCors = await fetch(`${baseUrl}/api/health`, {
+      headers: { Origin: "http://localhost:5173" },
+    });
+    assert.equal(goodCors.headers.get("access-control-allow-origin"), "http://localhost:5173");
+
+    const notFound = await fetch(`${baseUrl}/api/nonexistent`);
+    assert.equal(notFound.status, 404);
+    const nfBody = await notFound.json();
+    assert.equal(nfBody.error, "Not found");
+
+    const badJson = await fetch(`${baseUrl}/api/contact`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: "{bad json",
+    });
+    assert.equal(badJson.status, 400);
+    const bjBody = await badJson.json();
+    assert.equal(bjBody.error, "Invalid JSON payload");
+  });
+
+  it("migrates a genuinely legacy orders schema without new columns and normalizes bKash paymentNumber", async () => {
+    const legacyDir = fs.mkdtempSync(path.join(os.tmpdir(), "shuddho-legacy-"));
+    const legacyDbPath = path.join(legacyDir, "legacy.db");
+    try {
+      const legacyDb = new DatabaseSync(legacyDbPath);
+      legacyDb.exec(`
+        CREATE TABLE products (
+          id INTEGER PRIMARY KEY, name TEXT NOT NULL, slug TEXT NOT NULL,
+          price INTEGER NOT NULL, regular_price INTEGER NOT NULL,
+          on_sale INTEGER NOT NULL DEFAULT 0, discount_percent INTEGER NOT NULL DEFAULT 0,
+          category_slug TEXT NOT NULL, category_name TEXT NOT NULL,
+          thumbnail TEXT NOT NULL, rating REAL NOT NULL DEFAULT 4.8,
+          review_count INTEGER NOT NULL DEFAULT 0, in_stock INTEGER NOT NULL DEFAULT 1,
+          origin TEXT NOT NULL, default_variant TEXT NOT NULL,
+          short_description TEXT, description TEXT
+        );
+        CREATE TABLE product_variants (
+          id INTEGER PRIMARY KEY AUTOINCREMENT, product_id INTEGER NOT NULL,
+          label TEXT NOT NULL, price INTEGER NOT NULL, regular_price INTEGER NOT NULL
+        );
+        CREATE TABLE coupons (
+          code TEXT PRIMARY KEY, type TEXT NOT NULL, value INTEGER NOT NULL DEFAULT 0, active INTEGER NOT NULL DEFAULT 1
+        );
+        CREATE TABLE orders (
+          id TEXT PRIMARY KEY, order_date TEXT NOT NULL, status TEXT NOT NULL DEFAULT 'প্রক্রিয়াধীন',
+          subtotal INTEGER NOT NULL, discount INTEGER NOT NULL DEFAULT 0,
+          shipping INTEGER NOT NULL, total INTEGER NOT NULL, coupon TEXT,
+          customer_name TEXT NOT NULL, customer_phone TEXT NOT NULL,
+          customer_email TEXT, customer_address TEXT NOT NULL,
+          delivery_area TEXT NOT NULL, payment_method TEXT NOT NULL,
+          note TEXT, created_at TEXT NOT NULL DEFAULT (datetime('now'))
+        );
+        CREATE TABLE order_items (
+          id INTEGER PRIMARY KEY AUTOINCREMENT, order_id TEXT NOT NULL,
+          product_id INTEGER NOT NULL, name TEXT NOT NULL, variant_label TEXT NOT NULL,
+          quantity INTEGER NOT NULL, unit_price INTEGER NOT NULL, thumbnail TEXT
+        );
+        CREATE TABLE contact_messages (
+          id INTEGER PRIMARY KEY AUTOINCREMENT, name TEXT NOT NULL, phone TEXT NOT NULL,
+          email TEXT, subject TEXT NOT NULL, message TEXT NOT NULL,
+          created_at TEXT NOT NULL DEFAULT (datetime('now'))
+        );
+      `);
+      legacyDb.close();
+
+      const dbModulePath = path.resolve(__dirname, "..", "src", "db", "database.js");
+      const child = spawnSync(
+        process.execPath,
+        [
+          "--input-type=module",
+          "-e",
+          `import { db } from ${JSON.stringify(dbModulePath)}; const cols = db.prepare("PRAGMA table_info(orders)").all().map(c => c.name); console.log(JSON.stringify(cols));`,
+        ],
+        { env: { ...process.env, DATABASE_PATH: legacyDbPath }, encoding: "utf8" }
+      );
+      assert.equal(child.status, 0, child.stderr);
+      const migratedCols = new Set(JSON.parse(child.stdout.trim()));
+      for (const col of ["payment_number", "payment_trx_id", "courier", "tracking_code", "timeline"]) {
+        assert.ok(migratedCols.has(col), `Expected migrated column ${col}`);
+      }
+
+      // Also check Bengali digit normalization in paymentNumber for bkash
+      const bkashRes = await fetch(`${baseUrl}/api/orders`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          items: [{ productId: 1271, variantLabel: "১ কেজি", quantity: 1 }],
+          customer: {
+            name: "বিকাশ ক্রেতা",
+            phone: "+8801712345678",
+            address: "ঢাকা",
+            area: "dhaka",
+            paymentMethod: "bkash",
+            paymentNumber: "০১৭১২৩৪৫৬৭৮",
+            paymentTrxId: "TRX889900",
+          },
+        }),
+      });
+      assert.equal(bkashRes.status, 201);
+      const bkashBody = await bkashRes.json();
+      assert.equal(bkashBody.order.customer.phone, "01712345678");
+      assert.equal(bkashBody.order.customer.paymentNumber, "01712345678");
+    } finally {
+      fs.rmSync(legacyDir, { recursive: true, force: true });
+    }
+  });
+
+  it("ignores client-supplied order_date, enforces quantity <= 999 and field max-length bounds", async () => {
+    const qtyTooHigh = await fetch(`${baseUrl}/api/orders`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        items: [{ productId: 1271, variantLabel: "১ কেজি", quantity: 1000 }],
+        customer: {
+          name: "টেস্ট",
+          phone: "01712345678",
+          address: "ঢাকা",
+          area: "dhaka",
+          paymentMethod: "cod",
+        },
+      }),
+    });
+    assert.equal(qtyTooHigh.status, 400);
+
+    const longDivision = await fetch(`${baseUrl}/api/orders`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        items: [{ productId: 1271, variantLabel: "১ কেজি", quantity: 1 }],
+        customer: {
+          name: "টেস্ট",
+          phone: "01712345678",
+          address: "ঢাকা",
+          division: "ঢ".repeat(101),
+          area: "dhaka",
+          paymentMethod: "cod",
+        },
+      }),
+    });
+    assert.equal(longDivision.status, 400);
+
+    const longNote = await fetch(`${baseUrl}/api/orders`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        items: [{ productId: 1271, variantLabel: "১ কেজি", quantity: 1 }],
+        customer: {
+          name: "টেস্ট",
+          phone: "01712345678",
+          address: "ঢাকা",
+          note: "ক".repeat(501),
+          area: "dhaka",
+          paymentMethod: "cod",
+        },
+      }),
+    });
+    assert.equal(longNote.status, 400);
+
+    const longCardRef = await fetch(`${baseUrl}/api/orders`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        items: [{ productId: 1271, variantLabel: "১ কেজি", quantity: 1 }],
+        customer: {
+          name: "টেস্ট",
+          phone: "01712345678",
+          address: "ঢাকা",
+          area: "dhaka",
+          paymentMethod: "card",
+          paymentNumber: "1".repeat(65),
+          paymentTrxId: "TRX123456",
+        },
+      }),
+    });
+    assert.equal(longCardRef.status, 400);
+
+    const longTrx = await fetch(`${baseUrl}/api/orders`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        items: [{ productId: 1271, variantLabel: "১ কেজি", quantity: 1 }],
+        customer: {
+          name: "টেস্ট",
+          phone: "01712345678",
+          address: "ঢাকা",
+          area: "dhaka",
+          paymentMethod: "card",
+          paymentNumber: "4242",
+          paymentTrxId: "T".repeat(65),
+        },
+      }),
+    });
+    assert.equal(longTrx.status, 400);
+
+    const forgedDateRes = await fetch(`${baseUrl}/api/orders`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        order_date: "1999-01-01-TAMPERED",
+        items: [{ productId: 1271, variantLabel: "১ কেজি", quantity: 1 }],
+        customer: {
+          name: "তারিখ টেস্ট",
+          phone: "01712345678",
+          address: "ঢাকা",
+          area: "dhaka",
+          paymentMethod: "cod",
+        },
+      }),
+    });
+    assert.equal(forgedDateRes.status, 201);
+    const forgedBody = await forgedDateRes.json();
+    assert.notEqual(forgedBody.order.order_date, "1999-01-01-TAMPERED");
+  });
+
+  it("validates and applies dynamic coupons from database", async () => {
+    db.prepare("INSERT INTO coupons (code, type, value, active) VALUES (?, ?, ?, 1)").run("EID25", "percent", 25);
+
+    const valRes = await fetch(`${baseUrl}/api/coupons/validate`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ code: "eid25" }),
+    });
+    assert.equal(valRes.status, 200);
+    const valBody = await valRes.json();
+    assert.equal(valBody.ok, true);
+    assert.equal(valBody.coupon.code, "EID25");
+    assert.equal(valBody.coupon.type, "percent");
+    assert.equal(valBody.coupon.value, 25);
+
+    const orderRes = await fetch(`${baseUrl}/api/orders`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        coupon: "EID25",
+        items: [{ productId: 1271, variantLabel: "১ কেজি", quantity: 2 }],
+        customer: {
+          name: "কুপন ক্রেতা",
+          phone: "01712345678",
+          address: "ঢাকা",
+          area: "dhaka",
+          paymentMethod: "cod",
+        },
+      }),
+    });
+    assert.equal(orderRes.status, 201);
+    const orderBody = await orderRes.json();
+    assert.equal(orderBody.order.subtotal, 1000);
+    assert.equal(orderBody.order.discount, 250);
+    assert.equal(orderBody.order.shipping, 60);
+    assert.equal(orderBody.order.total, 810);
+  });
+});

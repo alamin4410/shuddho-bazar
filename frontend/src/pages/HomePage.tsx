@@ -22,23 +22,10 @@ import {
   Truck,
 } from "lucide-react";
 import { Link } from "react-router-dom";
-import { PRODUCTS } from "@/data/products";
 import { useStore } from "@/context/StoreContext";
 import { ProductCard } from "@/components/ProductCard";
 import { HeroCarousel } from "@/components/HeroCarousel";
-import { toBengaliNumber } from "@/lib/utils";
-
-const CATEGORY_ITEMS = [
-  { slug: "all", name: "সব পণ্য", icon: LayoutGrid },
-  { slug: "ghee", name: "খাঁটি ঘি", icon: Droplets },
-  { slug: "oil", name: "ঘানি ভাঙা তেল", icon: Sprout },
-  { slug: "honey", name: "প্রাকৃতিক মধু", icon: Sparkles },
-  { slug: "dates", name: "খেজুর", icon: Leaf },
-  { slug: "nuts", name: "বাদাম ও বীজ", icon: Nut },
-  { slug: "herbs", name: "ভেষজ ও চা", icon: Leaf },
-  { slug: "spices", name: "খাঁটি মসলা", icon: Flame },
-  { slug: "wellness", name: "সুস্থতা", icon: HeartPulse },
-];
+import { isValidEmail, toBengaliNumber } from "@/lib/utils";
 
 const QUICK_FILTERS = [
   { id: "new", label: "নতুন পণ্য", icon: Tag },
@@ -49,34 +36,60 @@ const QUICK_FILTERS = [
 const ITEMS_PER_PAGE = 6;
 const BESTSELLER_IDS = new Set([1058, 1271, 159, 155, 150, 145, 140, 1053]);
 
+const CATEGORY_ICON_MAP: Record<string, React.ElementType> = {
+  LayoutGrid,
+  Droplets,
+  Sprout,
+  Sparkles,
+  Leaf,
+  Nut,
+  Flame,
+  HeartPulse,
+};
+
+const TRUST_ICONS = [ShieldCheck, Truck, Headphones, Gift];
+
 export function HomePage() {
-  const { applyCoupon } = useStore();
+  const { applyCoupon, couponLoading, products, categories, siteSettings } = useStore();
+  const dynamicCategories = useMemo(
+    () => [
+      { slug: "all", name: "সব পণ্য", icon: LayoutGrid },
+      ...categories
+        .filter((c) => c.active !== false)
+        .map((c) => ({
+          slug: c.slug,
+          name: c.name,
+          icon: CATEGORY_ICON_MAP[c.icon] || Leaf,
+        })),
+    ],
+    [categories],
+  );
   const [selectedCategory, setSelectedCategory] = useState<string>("all");
   const [quickFilter, setQuickFilter] = useState<"none" | "new" | "best" | "sale">("none");
   const [searchInput, setSearchInput] = useState("");
   const [page, setPage] = useState(1);
   const [shelfOffset, setShelfOffset] = useState(0);
   const [offerEmail, setOfferEmail] = useState("");
-  const [offerMessage, setOfferMessage] = useState<string | null>(null);
+  const [offerStatus, setOfferStatus] = useState<{ ok: boolean; text: string } | null>(null);
 
   const categoryCounts = useMemo(() => {
-    const counts: Record<string, number> = { all: PRODUCTS.length };
-    for (const p of PRODUCTS) {
+    const counts: Record<string, number> = { all: products.length };
+    for (const p of products) {
       for (const slug of p.category_slugs) {
         counts[slug] = (counts[slug] || 0) + 1;
       }
     }
     return counts;
-  }, []);
+  }, [products]);
 
   const filteredProducts = useMemo(() => {
     const q = searchInput.trim().toLowerCase();
-    return PRODUCTS.filter((p) => {
+    return products.filter((p) => {
       if (selectedCategory !== "all" && !p.category_slugs.includes(selectedCategory)) {
         return false;
       }
       if (quickFilter === "sale" && !p.on_sale) return false;
-      if (quickFilter === "best" && !BESTSELLER_IDS.has(p.id)) return false;
+      if (quickFilter === "best" && !BESTSELLER_IDS.has(p.id) && !(p as { is_bestseller?: boolean }).is_bestseller) return false;
       if (quickFilter === "new" && p.id < 140) return false;
       if (q) {
         const hay = `${p.name} ${p.origin} ${p.categories.join(" ")} ${p.category_slugs.join(" ")}`.toLowerCase();
@@ -84,7 +97,7 @@ export function HomePage() {
       }
       return true;
     });
-  }, [selectedCategory, quickFilter, searchInput]);
+  }, [selectedCategory, quickFilter, searchInput, products]);
 
   const totalPages = Math.max(1, Math.ceil(filteredProducts.length / ITEMS_PER_PAGE));
   const safePage = Math.min(page, totalPages);
@@ -94,8 +107,8 @@ export function HomePage() {
   );
 
   const shelfPool = useMemo(
-    () => PRODUCTS.filter((p) => BESTSELLER_IDS.has(p.id)),
-    []
+    () => products.filter((p) => BESTSELLER_IDS.has(p.id) || (p as { is_bestseller?: boolean }).is_bestseller),
+    [products]
   );
   const visibleShelf = useMemo(() => {
     const list = [];
@@ -122,15 +135,29 @@ export function HomePage() {
     setPage(1);
   };
 
-  const handleOfferSubmit = (e: React.FormEvent) => {
+  const handleOfferSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!offerEmail.trim()) return;
-    const res = applyCoupon("SHUDDHO10");
-    setOfferMessage(
-      res.ok
-        ? "ধন্যবাদ! আপনার প্রথম অর্ডারের জন্য SHUDDHO10 (১০% ছাড়) কুপনটি সক্রিয় করা হয়েছে।"
-        : "SHUDDHO10 (১০% ছাড়) কুপনটি এখন আপনার কার্টে প্রযোজ্য।"
-    );
+    if (couponLoading) return;
+    const trimmed = offerEmail.trim();
+    if (!isValidEmail(trimmed)) {
+      setOfferStatus({
+        ok: false,
+        text: "অনুগ্রহ করে একটি সঠিক ইমেইল ঠিকানা লিখুন (যেমন: name@example.com)।",
+      });
+      return;
+    }
+    const res = await applyCoupon("SHUDDHO10");
+    if (!res.ok) {
+      setOfferStatus({
+        ok: false,
+        text: res.message || "কুপনটি সক্রিয় করা যায়নি। অনুগ্রহ করে পরে আবার চেষ্টা করুন।",
+      });
+      return;
+    }
+    setOfferStatus({
+      ok: true,
+      text: "ধন্যবাদ! আপনার প্রথম অর্ডারের জন্য SHUDDHO10 (১০% ছাড়) কুপনটি সক্রিয় করা হয়েছে।",
+    });
     setOfferEmail("");
   };
 
@@ -145,31 +172,28 @@ export function HomePage() {
                 <div>
                   <span className="inline-flex items-center gap-1.5 rounded-full border border-[#19674D]/75 bg-[#C1E1D6] px-3.5 py-1 text-xs font-bold text-[#0D3326]">
                     <Leaf className="h-3.5 w-3.5" />
-                    প্রাকৃতিক পণ্য সেরা
+                    {siteSettings.hero.badge}
                   </span>
                 </div>
                 <h1 className="font-display text-3xl font-bold leading-[1.45] text-ink sm:text-4xl lg:text-[42px]">
-                  <span className="block">সুস্থতার জন্য</span>
-                  <span className="mt-1.5 block">প্রকৃতির উপহার</span>
+                  {siteSettings.hero.title}
                 </h1>
                 <p className="text-base font-medium leading-relaxed text-ink-muted sm:text-lg">
-                  বিশুদ্ধ মধু, প্রাকৃতিক উপাদান
-                  <br />
-                  সুস্থ থাকুন, সবসময়।
+                  {siteSettings.hero.subtitle}
                 </p>
                 <div className="flex flex-wrap items-center justify-center gap-3 pt-1">
                   <Link
                     to="/shop"
-                    className="inline-flex h-11 items-center justify-center gap-2 rounded-full border border-[#19674D]/75 bg-[#C1E1D6] px-6 text-sm font-bold text-[#0D3326] hover:bg-[#B0D8CA] transition-colors"
+                    className="inline-flex min-h-[44px] items-center justify-center gap-2 rounded-full border border-[#19674D]/75 bg-[#C1E1D6] px-6 text-sm font-bold text-[#0D3326] hover:bg-[#B0D8CA] transition-colors"
                   >
-                    <span>এখনই কিনুন</span>
+                    <span>{siteSettings.hero.primaryCta}</span>
                     <ArrowRight className="h-4 w-4" />
                   </Link>
                   <Link
                     to="/about"
-                    className="inline-flex h-11 items-center justify-center rounded-full border border-[#19674D]/75 bg-[#F3FAF7] px-6 text-sm font-semibold text-[#0D3326] hover:bg-[#DCECE7] transition-colors"
+                    className="inline-flex min-h-[44px] items-center justify-center rounded-full border border-[#19674D]/75 bg-[#F3FAF7] px-6 text-sm font-semibold text-[#0D3326] hover:bg-[#DCECE7] transition-colors"
                   >
-                    আমাদের সম্পর্কে
+                    {siteSettings.hero.secondaryCta}
                   </Link>
                 </div>
               </div>
@@ -182,34 +206,21 @@ export function HomePage() {
 
           {/* 4-Card Trust Bar Directly Below Hero */}
           <div className="mt-5 grid grid-cols-2 gap-3 sm:gap-4 lg:grid-cols-4">
-            <div className="flex items-center gap-3.5 rounded-xl border border-[#19674D]/75 bg-mint-fine-grid px-4 py-4 shadow-sm sm:px-5">
-              <ShieldCheck className="h-8 w-8 shrink-0 text-[#0D3326]" />
-              <div>
-                <h3 className="font-display text-sm font-bold text-ink sm:text-base">নিরাপদ ও বিশুদ্ধ</h3>
-                <p className="text-xs text-ink-muted">খাঁটি পণ্য</p>
-              </div>
-            </div>
-            <div className="flex items-center gap-3.5 rounded-xl border border-[#19674D]/75 bg-mint-fine-grid px-4 py-4 shadow-sm sm:px-5">
-              <Truck className="h-8 w-8 shrink-0 text-[#0D3326]" />
-              <div>
-                <h3 className="font-display text-sm font-bold text-ink sm:text-base">দ্রুত ডেলিভারি</h3>
-                <p className="text-xs text-ink-muted">সারা দেশে</p>
-              </div>
-            </div>
-            <div className="flex items-center gap-3.5 rounded-xl border border-[#19674D]/75 bg-mint-fine-grid px-4 py-4 shadow-sm sm:px-5">
-              <Headphones className="h-8 w-8 shrink-0 text-[#0D3326]" />
-              <div>
-                <h3 className="font-display text-sm font-bold text-ink sm:text-base">সেরা সাপোর্ট</h3>
-                <p className="text-xs text-ink-muted">সব সময়</p>
-              </div>
-            </div>
-            <div className="flex items-center gap-3.5 rounded-xl border border-[#19674D]/75 bg-mint-fine-grid px-4 py-4 shadow-sm sm:px-5">
-              <Gift className="h-8 w-8 shrink-0 text-[#0D3326]" />
-              <div>
-                <h3 className="font-display text-sm font-bold text-ink sm:text-base">বিশেষ অফার</h3>
-                <p className="text-xs text-ink-muted">নিয়মিত</p>
-              </div>
-            </div>
+            {(siteSettings.trustBadges || []).slice(0, 4).map((tb, idx) => {
+              const Icon = TRUST_ICONS[idx % TRUST_ICONS.length];
+              return (
+                <div
+                  key={idx}
+                  className="flex items-center gap-3.5 rounded-xl border border-[#19674D]/75 bg-mint-fine-grid px-4 py-4 shadow-sm sm:px-5"
+                >
+                  <Icon className="h-8 w-8 shrink-0 text-[#0D3326]" />
+                  <div>
+                    <h2 className="font-display text-sm font-bold text-ink sm:text-base">{tb.title}</h2>
+                    <p className="text-xs text-ink-muted">{tb.subtitle}</p>
+                  </div>
+                </div>
+              );
+            })}
           </div>
         </div>
       </section>
@@ -223,22 +234,23 @@ export function HomePage() {
               আপনার প্রয়োজনীয় পণ্য খুঁজুন
             </h2>
             <form onSubmit={handleSearchSubmit} className="flex w-full max-w-md items-center gap-2">
-              <div className="relative flex-1">
+              <div className="relative min-w-0 flex-1">
                 <Search className="pointer-events-none absolute left-3.5 top-1/2 h-4 w-4 -translate-y-1/2 text-ink-muted" />
                 <input
                   type="text"
+                  aria-label="ঘি, মধু, সরিষার তেল খুঁজুন"
                   value={searchInput}
                   onChange={(e) => {
                     setSearchInput(e.target.value);
                     setPage(1);
                   }}
                   placeholder="ঘি, মধু, সরিষার তেল খুঁজুন..."
-                  className="h-10 w-full rounded-full border border-[#19674D]/75 bg-paper pl-10 pr-4 text-sm text-ink placeholder:text-ink-muted focus:border-[#072B1F] focus:outline-none"
+                  className="min-h-[44px] w-full rounded-full border border-[#19674D]/75 bg-paper pl-10 pr-4 text-sm text-ink placeholder:text-ink-muted focus:border-[#072B1F] focus:outline-none"
                 />
               </div>
               <button
                 type="submit"
-                className="inline-flex h-10 shrink-0 items-center justify-center rounded-full border border-[#19674D]/75 bg-[#C1E1D6] px-5 text-sm font-bold text-[#0D3326] hover:bg-[#B0D8CA] transition-colors"
+                className="inline-flex min-h-[44px] shrink-0 items-center justify-center rounded-full border border-[#19674D]/75 bg-[#C1E1D6] px-5 text-sm font-bold text-[#0D3326] hover:bg-[#B0D8CA] transition-colors"
               >
                 খুঁজুন
               </button>
@@ -251,7 +263,7 @@ export function HomePage() {
             <aside className="lg:col-span-3">
               <h3 className="mb-3 font-display text-sm font-bold text-ink">ক্যাটাগরি</h3>
               <ul className="space-y-1">
-                {CATEGORY_ITEMS.map((cat) => {
+                {dynamicCategories.map((cat) => {
                   const Icon = cat.icon;
                   const active = selectedCategory === cat.slug && quickFilter === "none";
                   const count = categoryCounts[cat.slug] || 0;
@@ -260,7 +272,7 @@ export function HomePage() {
                       <button
                         type="button"
                         onClick={() => handleCategorySelect(cat.slug)}
-                        className={`flex w-full items-center justify-between rounded-xl px-3 py-2 text-sm transition-colors ${
+                        className={`flex min-h-[44px] w-full items-center justify-between rounded-xl px-3 py-2 text-sm transition-colors ${
                           active
                             ? "border-2 border-black bg-[#073123] font-bold text-white ring-2 ring-black/25 shadow-[0_6px_18px_rgba(0,0,0,0.32)]"
                             : "border border-transparent text-ink-muted hover:border-[#19674D]/40 hover:bg-[#CBE5DC] hover:text-[#072B1F]"
@@ -296,7 +308,7 @@ export function HomePage() {
                       <button
                         type="button"
                         onClick={() => handleQuickFilter(f.id)}
-                        className={`flex w-full items-center gap-2.5 rounded-xl px-3 py-2 text-sm transition-colors ${
+                        className={`flex min-h-[44px] w-full items-center gap-2.5 rounded-xl px-3 py-2 text-sm transition-colors ${
                           active
                             ? "border-2 border-black bg-[#073123] font-bold text-white ring-2 ring-black/25 shadow-[0_6px_18px_rgba(0,0,0,0.32)]"
                             : "border border-transparent text-ink-muted hover:border-[#19674D]/40 hover:bg-[#CBE5DC] hover:text-[#072B1F]"
@@ -326,7 +338,7 @@ export function HomePage() {
                       setSearchInput("");
                       setPage(1);
                     }}
-                    className="mt-3 inline-flex h-9 items-center rounded-full bg-forest px-4 text-xs font-semibold text-white hover:bg-forest-dark transition-colors"
+                    className="mt-3 inline-flex min-h-[44px] items-center rounded-full bg-forest px-5 text-xs font-semibold text-white hover:bg-forest-dark transition-colors"
                   >
                     সব পণ্য দেখুন
                   </button>
@@ -346,19 +358,19 @@ export function HomePage() {
                     type="button"
                     disabled={safePage === 1}
                     onClick={() => setPage((p) => Math.max(1, p - 1))}
-                    className="inline-flex items-center gap-1.5 text-sm font-medium text-ink-muted hover:text-ink disabled:opacity-40 transition-colors"
+                    className="inline-flex min-h-[44px] items-center gap-1.5 px-2 text-sm font-medium text-ink-muted hover:text-ink disabled:opacity-40 transition-colors"
                   >
                     <ArrowLeft className="h-4 w-4" />
                     <span>পূর্ববর্তী</span>
                   </button>
 
-                  <div className="flex items-center gap-1.5">
+                  <div className="flex flex-wrap items-center justify-center gap-1.5">
                     {Array.from({ length: totalPages }, (_, idx) => idx + 1).map((num) => (
                       <button
                         key={num}
                         type="button"
                         onClick={() => setPage(num)}
-                        className={`flex h-8 w-8 items-center justify-center rounded-lg text-sm font-medium transition-colors ${
+                        className={`flex min-h-[44px] min-w-[44px] items-center justify-center rounded-lg text-sm font-medium transition-colors ${
                           safePage === num
                             ? "border-2 border-black bg-[#073123] font-bold text-white ring-2 ring-black/25 shadow-[0_4px_12px_rgba(0,0,0,0.28)]"
                             : "border border-transparent text-ink-muted hover:border-[#19674D]/40 hover:bg-[#CBE5DC] hover:text-[#072B1F]"
@@ -373,7 +385,7 @@ export function HomePage() {
                     type="button"
                     disabled={safePage === totalPages}
                     onClick={() => setPage((p) => Math.min(totalPages, p + 1))}
-                    className="inline-flex items-center gap-1.5 text-sm font-medium text-ink-muted hover:text-ink disabled:opacity-40 transition-colors"
+                    className="inline-flex min-h-[44px] items-center gap-1.5 px-2 text-sm font-medium text-ink-muted hover:text-ink disabled:opacity-40 transition-colors"
                   >
                     <span>পরবর্তী</span>
                     <ArrowRight className="h-4 w-4" />
@@ -398,7 +410,7 @@ export function HomePage() {
               onClick={() =>
                 setShelfOffset((o) => (o - 1 + shelfPool.length) % shelfPool.length)
               }
-              className="inline-flex h-9 w-9 items-center justify-center rounded-full border border-[#19674D]/75 bg-[#EDF7F3] text-ink hover:bg-[#DCECE7] transition-colors"
+              className="inline-flex min-h-[44px] min-w-[44px] items-center justify-center rounded-full border border-[#19674D]/75 bg-[#EDF7F3] text-ink hover:bg-[#DCECE7] transition-colors"
             >
               <ChevronLeft className="h-4 w-4" />
             </button>
@@ -406,7 +418,7 @@ export function HomePage() {
               type="button"
               aria-label="পরবর্তী পণ্য"
               onClick={() => setShelfOffset((o) => (o + 1) % shelfPool.length)}
-              className="inline-flex h-9 w-9 items-center justify-center rounded-full border border-[#19674D]/75 bg-[#EDF7F3] text-ink hover:bg-[#DCECE7] transition-colors"
+              className="inline-flex min-h-[44px] min-w-[44px] items-center justify-center rounded-full border border-[#19674D]/75 bg-[#EDF7F3] text-ink hover:bg-[#DCECE7] transition-colors"
             >
               <ChevronRight className="h-4 w-4" />
             </button>
@@ -427,7 +439,7 @@ export function HomePage() {
             <div className="hidden lg:col-span-2 lg:block">
               <div className="overflow-hidden rounded-2xl border border-[#19674D]/75 bg-white p-1.5 shadow-sm">
                 <img
-                  src="/images/hd/honey-1.jpg"
+                  src={siteSettings.promo.image || "/images/hd/honey-1.jpg"}
                   alt="প্রাকৃতিক মধু"
                   className="h-24 w-full rounded-xl object-cover"
                 />
@@ -436,34 +448,43 @@ export function HomePage() {
 
             <div className="lg:col-span-4">
               <h2 className="font-display text-2xl font-bold leading-snug text-[#0D3326] sm:text-3xl">
-                প্রথম অর্ডারে ১০% ছাড় পান
+                {siteSettings.promo.title}
               </h2>
               <p className="mt-1.5 text-sm font-medium text-[#0D3326]/80">
-                কোড SHUDDHO10 সক্রিয় করে বিশেষ অফার উপভোগ করুন।
+                {siteSettings.promo.subtitle}
               </p>
             </div>
 
             <div className="lg:col-span-6">
-              <form onSubmit={handleOfferSubmit} className="space-y-2.5">
+              <form onSubmit={handleOfferSubmit} noValidate className="space-y-2.5">
                 <div className="flex items-center rounded-full border border-[#19674D]/75 bg-white p-1.5 pl-4 shadow-sm">
                   <input
                     type="email"
-                    required
+                    aria-label="প্রথম অর্ডার অফারের ইমেইল"
                     value={offerEmail}
-                    onChange={(e) => setOfferEmail(e.target.value)}
+                    onChange={(e) => {
+                      setOfferEmail(e.target.value);
+                      if (offerStatus && !offerStatus.ok) setOfferStatus(null);
+                    }}
                     placeholder="আপনার ইমেইল লিখুন"
-                    className="h-9 flex-1 bg-transparent text-sm text-[#0D3326] placeholder:text-[#0D3326]/60 focus:outline-none"
+                    className="min-h-[44px] min-w-0 flex-1 bg-transparent text-sm text-[#0D3326] placeholder:text-[#0D3326]/60 focus:outline-none"
                   />
                   <button
                     type="submit"
+                    disabled={couponLoading}
                     aria-label="অফার গ্রহণ করুন"
-                    className="inline-flex h-9 w-11 items-center justify-center rounded-full border border-[#19674D]/75 bg-[#C1E1D6] text-[#0D3326] hover:bg-[#B0D8CA] transition-colors"
+                    className="inline-flex min-h-[44px] min-w-[44px] items-center justify-center rounded-full border border-[#19674D]/75 bg-[#C1E1D6] text-[#0D3326] hover:bg-[#B0D8CA] disabled:opacity-50 transition-colors"
                   >
                     <Send className="h-4 w-4" />
                   </button>
                 </div>
-                {offerMessage && (
-                  <p className="text-xs font-bold text-[#0D3326]">{offerMessage}</p>
+                {offerStatus && (
+                  <p
+                    role={offerStatus.ok ? "status" : "alert"}
+                    className={`text-xs font-bold ${offerStatus.ok ? "text-[#0D3326]" : "text-red-700"}`}
+                  >
+                    {offerStatus.text}
+                  </p>
                 )}
               </form>
             </div>

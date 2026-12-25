@@ -3,30 +3,48 @@ import { Link } from "react-router-dom";
 import useEmblaCarousel from "embla-carousel-react";
 import Autoplay from "embla-carousel-autoplay";
 import { ChevronLeft, ChevronRight } from "lucide-react";
-import { PRODUCTS } from "@/data/products";
+import { useStore } from "@/context/StoreContext";
 import { formatBDT } from "@/lib/utils";
 
-const HERO_PRODUCT_IDS = [1058, 38, 62, 106, 1271, 132];
-
 export function HeroCarousel() {
-  const slides = HERO_PRODUCT_IDS.map((id) => PRODUCTS.find((p) => p.id === id)).filter(
-    (p): p is NonNullable<typeof p> => Boolean(p)
+  const { products, siteSettings } = useStore();
+  const heroIds = siteSettings.hero.productIds?.length ? siteSettings.hero.productIds : [1058, 38, 62, 106, 1271, 132];
+  const slides = heroIds
+    .map((id) => products.find((p) => p.id === id))
+    .filter((p): p is NonNullable<typeof p> => Boolean(p));
+
+  const [prefersReducedMotion, setPrefersReducedMotion] = useState(() =>
+    typeof window !== "undefined"
+      ? window.matchMedia("(prefers-reduced-motion: reduce)").matches
+      : false,
   );
 
-  const [emblaRef, emblaApi] = useEmblaCarousel({ loop: true }, [
-    Autoplay({ delay: 3800, stopOnInteraction: false }),
-  ]);
+  useEffect(() => {
+    const mq = window.matchMedia("(prefers-reduced-motion: reduce)");
+    const onChange = () => setPrefersReducedMotion(mq.matches);
+    mq.addEventListener("change", onChange);
+    return () => mq.removeEventListener("change", onChange);
+  }, []);
+
+  const [emblaRef, emblaApi] = useEmblaCarousel(
+    { loop: true, duration: prefersReducedMotion ? 0 : 25 },
+    prefersReducedMotion ? [] : [Autoplay({ delay: 3800, stopOnInteraction: false })],
+  );
   const [selectedIndex, setSelectedIndex] = useState(0);
 
   useEffect(() => {
     if (!emblaApi) return;
+    const autoplayPlugin = emblaApi.plugins()?.autoplay as { stop?: () => void } | undefined;
+    if (prefersReducedMotion && autoplayPlugin?.stop) {
+      autoplayPlugin.stop();
+    }
     const onSelect = () => setSelectedIndex(emblaApi.selectedScrollSnap());
     onSelect();
     emblaApi.on("select", onSelect);
     return () => {
       emblaApi.off("select", onSelect);
     };
-  }, [emblaApi]);
+  }, [emblaApi, prefersReducedMotion]);
 
   return (
     <div className="relative h-full w-full overflow-hidden lg:[clip-path:polygon(13%_0,100%_0,100%_100%,0_100%)]">
@@ -34,7 +52,7 @@ export function HeroCarousel() {
         <div className="flex h-full">
           <div className="relative h-full min-w-0 flex-[0_0_100%]">
             <img
-              src="/images/hero-honey-ghee.webp"
+              src={siteSettings.hero.bannerImage || "/images/hero-honey-ghee.webp"}
               alt="প্রাকৃতিক খাঁটি গাওয়া ঘি ও মধু"
               className="h-full w-full object-cover object-center"
             />
@@ -55,7 +73,7 @@ export function HeroCarousel() {
 
               <Link
                 to={`/product/${product.id}`}
-                className="absolute bottom-4 left-6 right-16 z-10 flex items-center justify-between gap-3 rounded-xl border border-white/25 bg-black/45 px-4 py-2.5 text-white backdrop-blur-sm hover:bg-black/60 sm:left-14 lg:left-20 transition-colors"
+                className="absolute bottom-4 left-4 right-28 z-10 flex items-center justify-between gap-3 rounded-xl border border-white/25 bg-black/45 px-4 py-2.5 text-white backdrop-blur-sm hover:bg-black/60 sm:left-14 lg:left-20 transition-colors"
               >
                 <div className="min-w-0">
                   <p className="text-[11px] font-medium text-white/80">
@@ -80,7 +98,7 @@ export function HeroCarousel() {
           type="button"
           aria-label="পূর্ববর্তী পণ্য"
           onClick={() => emblaApi?.scrollPrev()}
-          className="flex h-8 w-8 items-center justify-center rounded-full bg-white/90 text-ink shadow-sm hover:bg-white transition-colors"
+          className="flex min-h-[44px] min-w-[44px] items-center justify-center rounded-full bg-white/90 text-ink shadow-sm hover:bg-white transition-colors"
         >
           <ChevronLeft className="h-4 w-4" />
         </button>
@@ -88,24 +106,28 @@ export function HeroCarousel() {
           type="button"
           aria-label="পরবর্তী পণ্য"
           onClick={() => emblaApi?.scrollNext()}
-          className="flex h-8 w-8 items-center justify-center rounded-full bg-white/90 text-ink shadow-sm hover:bg-white transition-colors"
+          className="flex min-h-[44px] min-w-[44px] items-center justify-center rounded-full bg-white/90 text-ink shadow-sm hover:bg-white transition-colors"
         >
           <ChevronRight className="h-4 w-4" />
         </button>
       </div>
 
       {/* Dots */}
-      <div className="absolute right-4 top-4 z-10 flex items-center gap-1.5 rounded-full bg-black/30 px-2.5 py-1.5 backdrop-blur-sm">
+      <div className="absolute right-2 top-2 z-10 flex max-w-[192px] flex-wrap items-center justify-center rounded-2xl bg-black/35 px-1 backdrop-blur-sm min-[350px]:max-w-none min-[350px]:flex-nowrap min-[350px]:rounded-full sm:right-4 sm:top-4 sm:px-2">
         {Array.from({ length: slides.length + 1 }, (_, idx) => (
           <button
             key={idx}
             type="button"
             aria-label={`স্লাইড ${idx + 1}`}
             onClick={() => emblaApi?.scrollTo(idx)}
-            className={`h-1.5 rounded-full transition-all ${
-              selectedIndex === idx ? "w-5 bg-white" : "w-1.5 bg-white/55"
-            }`}
-          />
+            className="flex min-h-[44px] min-w-[44px] items-center justify-center"
+          >
+            <span
+              className={`h-1.5 rounded-full transition-all ${
+                selectedIndex === idx ? "w-5 bg-white" : "w-1.5 bg-white/60"
+              }`}
+            />
+          </button>
         ))}
       </div>
     </div>

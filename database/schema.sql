@@ -17,7 +17,9 @@ CREATE TABLE IF NOT EXISTS products (
   origin TEXT NOT NULL,
   default_variant TEXT NOT NULL,
   short_description TEXT,
-  description TEXT
+  description TEXT,
+  is_bestseller INTEGER NOT NULL DEFAULT 0,
+  is_hero INTEGER NOT NULL DEFAULT 0
 );
 
 CREATE TABLE IF NOT EXISTS product_variants (
@@ -26,6 +28,26 @@ CREATE TABLE IF NOT EXISTS product_variants (
   label TEXT NOT NULL,
   price INTEGER NOT NULL,
   regular_price INTEGER NOT NULL,
+  FOREIGN KEY (product_id) REFERENCES products(id) ON DELETE CASCADE
+);
+
+CREATE TABLE IF NOT EXISTS images (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  product_id INTEGER NOT NULL,
+  url TEXT NOT NULL,
+  sort_order INTEGER NOT NULL DEFAULT 0,
+  FOREIGN KEY (product_id) REFERENCES products(id) ON DELETE CASCADE
+);
+
+CREATE TABLE IF NOT EXISTS reviews (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  product_id INTEGER NOT NULL,
+  author TEXT NOT NULL,
+  location TEXT,
+  review_date TEXT NOT NULL,
+  comment TEXT NOT NULL,
+  rating INTEGER NOT NULL CHECK (rating >= 1 AND rating <= 5),
+  verified INTEGER NOT NULL DEFAULT 1,
   FOREIGN KEY (product_id) REFERENCES products(id) ON DELETE CASCADE
 );
 
@@ -55,6 +77,12 @@ CREATE TABLE IF NOT EXISTS orders (
   union_name TEXT,
   delivery_area TEXT NOT NULL CHECK (delivery_area IN ('dhaka', 'outside')),
   payment_method TEXT NOT NULL CHECK (payment_method IN ('cod', 'bkash', 'nagad', 'card')),
+  payment_number TEXT,
+  payment_trx_id TEXT,
+  courier TEXT,
+  tracking_code TEXT,
+  estimated_delivery TEXT,
+  timeline TEXT,
   note TEXT,
   created_at TEXT NOT NULL DEFAULT (datetime('now'))
 );
@@ -65,10 +93,11 @@ CREATE TABLE IF NOT EXISTS order_items (
   product_id INTEGER NOT NULL,
   name TEXT NOT NULL,
   variant_label TEXT NOT NULL,
-  quantity INTEGER NOT NULL,
+  quantity INTEGER NOT NULL CHECK (quantity >= 1),
   unit_price INTEGER NOT NULL,
   thumbnail TEXT,
-  FOREIGN KEY (order_id) REFERENCES orders(id) ON DELETE CASCADE
+  FOREIGN KEY (order_id) REFERENCES orders(id) ON DELETE CASCADE,
+  FOREIGN KEY (product_id) REFERENCES products(id)
 );
 
 CREATE TABLE IF NOT EXISTS contact_messages (
@@ -78,5 +107,28 @@ CREATE TABLE IF NOT EXISTS contact_messages (
   email TEXT,
   subject TEXT NOT NULL,
   message TEXT NOT NULL,
+  is_read INTEGER NOT NULL DEFAULT 0,
+  created_at TEXT NOT NULL DEFAULT (datetime('now'))
+);
+
+CREATE TABLE IF NOT EXISTS categories (
+  slug TEXT PRIMARY KEY,
+  name TEXT NOT NULL,
+  icon TEXT NOT NULL DEFAULT 'Leaf',
+  sort_order INTEGER NOT NULL DEFAULT 0,
+  active INTEGER NOT NULL DEFAULT 1
+);
+
+CREATE TABLE IF NOT EXISTS site_settings (
+  key TEXT PRIMARY KEY,
+  value_json TEXT NOT NULL,
+  updated_at TEXT NOT NULL DEFAULT (datetime('now'))
+);
+
+CREATE TABLE IF NOT EXISTS media_assets (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  filename TEXT NOT NULL,
+  url TEXT NOT NULL,
+  size INTEGER NOT NULL DEFAULT 0,
   created_at TEXT NOT NULL DEFAULT (datetime('now'))
 );
