@@ -1,50 +1,125 @@
+<div align="center">
+
 # শুদ্ধ বাজার (Shuddho Bazar)
 
-বাংলাদেশি খাঁটি ও প্রাকৃতিক খাদ্যপণ্যের ফুল-স্ট্যাক ই-কমার্স ও ১০০% অ্যাডমিন-কন্ট্রোলড প্ল্যাটফর্ম (**React 19 + TypeScript + Tailwind CSS + Express/SQLite + Cloudflare Workers & D1**)।
+**Bangladeshi Organic Food E-Commerce Storefront & 100% Admin-Controlled CMS Platform**
+
+[![CI](https://github.com/alamin4410/shuddho-bazar/actions/workflows/ci.yml/badge.svg)](https://github.com/alamin4410/shuddho-bazar/actions/workflows/ci.yml)
+[![Cloudflare Workers](https://img.shields.io/badge/Cloudflare-Workers%20%2B%20D1-F38020?logo=cloudflare&logoColor=white)](https://shuddho-bazar.livebd.workers.dev)
+[![React 19](https://img.shields.io/badge/React-19-61DAFB?logo=react&logoColor=black)](https://react.dev)
+[![TypeScript](https://img.shields.io/badge/TypeScript-5-3178C6?logo=typescript&logoColor=white)](https://www.typescriptlang.org)
+[![License: MIT](https://img.shields.io/badge/License-MIT-0D3B2C.svg)](LICENSE)
+
+[Live Storefront](https://shuddho-bazar.livebd.workers.dev) • [Live Admin Panel](/admin) • [Changelog](CHANGELOG.md) • [Contributing](CONTRIBUTING.md)
+
+</div>
 
 ---
 
-## প্রজেক্ট স্ট্রাকচার (Repository Structure)
+## Live Deployment
+
+| Service | URL | Notes |
+| :--- | :--- | :--- |
+| **Storefront** | https://shuddho-bazar.livebd.workers.dev | React 19 SPA on Cloudflare Workers |
+| **Admin Control Center** | https://shuddho-bazar.livebd.workers.dev/admin | Default dev password: `shuddho-admin-dev` |
+| **Health API** | https://shuddho-bazar.livebd.workers.dev/api/health | Backed by Cloudflare D1 SQLite |
+
+---
+
+## Architecture Overview
+
+```mermaid
+flowchart LR
+    User["Customer / Admin Browser"] --> Worker["Cloudflare Worker (worker/src/index.ts)"]
+    Worker -->|Static SPA| Assets["React 19 + Vite (frontend/dist)"]
+    Worker -->|/api/*| D1["Cloudflare D1 SQLite (shuddho-bazar-db)"]
+    LocalDev["Local Dev (Vite :5173)"] -->|/api/*| Express["Express API (:5000)"]
+    Express --> SQLite["SQLite WAL (database/shuddho_bazar.db)"]
+```
+
+---
+
+## Key Features
+
+### Customer Storefront
+- **27 Curated Organic Products** across 8+ dynamic categories (Ghee, Honey, Mustard Oil, Dates, Nuts, Tea/Herbs, Spices, Wellness).
+- **4-Level Bangladesh Cascading Delivery Selector:** `Division (৮ বিভাগ) → District (৬৪ জেলা) → Upazila/Thana → Union`.
+- **Smart Cart, Wishlist & Coupons:** Instant cart badge updates, dynamic coupons (`SHUDDHO10` 10% off, `FREEDEL` free shipping), bKash/Nagad/COD/Card checkout.
+- **Account & Live Order Tracking (`/account`):** 4-step visual tracking stepper, QR-verified printable Bengali invoices, 1-click reorder, and multi-address book.
+- **Customer Reviews:** Real-time rating & review submission on product detail pages.
+
+### 100% Admin-Controlled Panel (`/admin`)
+- **Dashboard Analytics:** Live revenue, order status distribution, stock alerts, and top-selling products.
+- **Products & Variants Manager:** Full CRUD, inline `+ নতুন ক্যাটাগরি` creation inside modal, direct image upload, gallery picker, multi-image support, variant pricing, and 1-click `In Stock` / `Best Seller` toggles.
+- **Orders & Courier Control:** Filter/search orders, update status & courier tracking (`Steadfast`, `Pathao`, `RedX`), print invoices, and export CSV.
+- **Live Site CMS:** Edit brand info, hero banner/carousel slides, 4 trust badges, promo banner, delivery fees, bKash/Nagad merchant numbers, and About page content without touching code.
+- **Media, Inbox, Reviews & Backup:** Upload images, moderate reviews, manage contact messages, and export/restore full JSON backups.
+
+---
+
+## Repository Structure
 
 ```text
 shuddho-bazar/
-├── .github/workflows/ci.yml  # GitHub Actions CI (Backend Tests + Frontend Build)
+├── .github/
+│   ├── ISSUE_TEMPLATE/       # Bug report & feature request templates
+│   ├── workflows/ci.yml      # GitHub Actions CI (Backend Tests + Frontend Build)
+│   └── PULL_REQUEST_TEMPLATE.md
 ├── frontend/                 # React 19 + Vite + TypeScript + Tailwind CSS + /admin
-├── backend/                  # লোকাল Node.js + Express + SQLite API ও লোড/ইন্টিগ্রেশন টেস্ট
-├── worker/                   # Cloudflare Worker ফুল-স্ট্যাক এন্ট্রিপয়েন্ট (/api/* + D1 + Assets)
-├── database/
-│   ├── schema.sql            # SQLite ও Cloudflare D1 স্কিমা
-│   ├── seed.mjs              # লোকাল SQLite সিডার
-│   └── d1-seed.sql           # Cloudflare D1 রিমোট সিড SQL
-├── wrangler.jsonc            # Cloudflare Workers + D1 + SPA Assets কনফিগারেশন
-└── package.json              # রুট স্ক্রিপ্ট (dev, test, build, deploy)
+├── backend/                  # Local Node.js + Express + SQLite (WAL) API & test suites
+├── worker/                   # Cloudflare Worker full-stack entrypoint (/api/* + D1 + Assets)
+├── database/                 # SQLite/D1 schema.sql, seed.mjs, and d1-seed.sql
+├── wrangler.jsonc            # Cloudflare Workers + D1 + SPA Assets config
+├── .editorconfig
+├── .env.example
+├── CHANGELOG.md
+├── CONTRIBUTING.md
+├── LICENSE
+├── SECURITY.md
+└── package.json
 ```
 
 ---
 
-## লোকাল সেটআপ (Local Development)
+## Local Development Setup
 
 ```bash
-# ১. লোকাল ডাটাবেস সিড
+# 1. Seed local SQLite database
 npm run db:seed
 
-# ২. ব্যাকএন্ড চালু (Port 5000)
-npm run dev:backend
+# 2. Install & start backend API (Port 5000)
+cd backend && npm install && npm run dev
 
-# ৩. ফ্রন্টএন্ড চালু (Port 5173)
-npm run dev:frontend
+# 3. Install & start frontend app (Port 5173)
+cd frontend && npm install && npm run dev
+```
+
+### Environment Variables (`.env`)
+| Variable | Default | Description |
+| :--- | :--- | :--- |
+| `PORT` | `5000` | Express API port |
+| `CORS_ORIGIN` | `http://localhost:5173` | Allowed frontend origins |
+| `ADMIN_PASSWORD` | `shuddho-admin-dev` | Admin panel login password |
+| `ADMIN_API_KEY` | `shuddho-admin-dev` | `X-Admin-Key` header secret |
+
+---
+
+## Testing & Load Verification
+
+```bash
+# Unit & API Integrity Tests (12/12 passing)
+npm run test:backend
+
+# Full-Stack End-to-End Verification (9/9 passing)
+node backend/tests/e2e-full-suite.mjs
+
+# 500-Concurrent-User Load Test (Reads, Orders, Reviews, Contact)
+node backend/tests/load-test-500.mjs
 ```
 
 ---
 
-## অ্যাডমিন প্যানেল (`/admin`)
-- **URL:** `/admin`
-- **ডিফল্ট ডেভ পাসওয়ার্ড:** `shuddho-admin-dev` (`.env` বা Cloudflare Secret `ADMIN_PASSWORD` / `ADMIN_API_KEY` দিয়ে পরিবর্তনযোগ্য)
-- **সুবিধাসমূহ:** Dashboard Analytics, Products & Variants CRUD + Inline Category + Image Upload, Categories, Orders & Courier + Print Invoice, Coupons, Live CMS Editor, Media Gallery, Customer Inbox & Reviews, JSON Backup & Restore।
-
----
-
-## Cloudflare Workers + D1 ডেপ্লয়মেন্ট (`*.workers.dev`)
+## Cloudflare Workers + D1 Deployment
 
 ```bash
 npx wrangler d1 create shuddho-bazar-db
@@ -53,11 +128,7 @@ npx wrangler d1 execute shuddho-bazar-db --remote --file=database/d1-seed.sql
 npm run deploy
 ```
 
----
-
-## টেস্ট স্যুট
-```bash
-npm test --prefix backend
-node backend/tests/e2e-full-suite.mjs
-node backend/tests/load-test-500.mjs
-```
+> **Production Security:** Set a custom admin password on Cloudflare before sharing publicly:
+> ```bash
+> npx wrangler secret put ADMIN_PASSWORD
+> ```
