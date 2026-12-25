@@ -10,7 +10,7 @@
 [![TypeScript](https://img.shields.io/badge/TypeScript-5-3178C6?logo=typescript&logoColor=white)](https://www.typescriptlang.org)
 [![License: MIT](https://img.shields.io/badge/License-MIT-0D3B2C.svg)](LICENSE)
 
-[Live Storefront](https://shuddho-bazar.livebd.workers.dev) • [Live Admin Panel](/admin) • [Changelog](CHANGELOG.md) • [Contributing](CONTRIBUTING.md)
+[Live Storefront](https://shuddho-bazar.livebd.workers.dev) • [Live Admin Panel](https://shuddho-bazar.livebd.workers.dev/admin) • [User & Admin Guide](docs/user-guide/README.md) • [Client Presentation](presentation/README.md) • [Changelog](CHANGELOG.md)
 
 </div>
 
@@ -65,6 +65,10 @@ shuddho-bazar/
 │   ├── ISSUE_TEMPLATE/       # Bug report & feature request templates
 │   ├── workflows/ci.yml      # GitHub Actions CI (Backend Tests + Frontend Build)
 │   └── PULL_REQUEST_TEMPLATE.md
+├── docs/
+│   ├── screenshots/          # Storefront & Admin Panel screenshots
+│   └── user-guide/README.md  # Step-by-step User & Admin Control Manual
+├── presentation/README.md    # Client Sales & Showcase Presentation Deck
 ├── frontend/                 # React 19 + Vite + TypeScript + Tailwind CSS + /admin
 ├── backend/                  # Local Node.js + Express + SQLite (WAL) API & test suites
 ├── worker/                   # Cloudflare Worker full-stack entrypoint (/api/* + D1 + Assets)
