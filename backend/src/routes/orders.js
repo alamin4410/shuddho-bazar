@@ -1,6 +1,7 @@
 import { Router } from "express";
 import { db, getAllSiteSettings } from "../db/database.js";
-import { isAdminRequest } from "../middleware/adminAuth.js";
+import { requirePermission, resolveAdminUser } from "../middleware/adminAuth.js";
+import { hasPermission } from "../utils/rbac.js";
 import { isValidBdPhone, isValidEmail, normalizeBdPhone } from "../utils/validation.js";
 
 const router = Router();
@@ -66,26 +67,24 @@ class HttpError extends Error {
   }
 }
 
-router.get("/", (req, res) => {
-  if (!isAdminRequest(req)) {
-    return res.status(401).json({ error: "Unauthorized" });
-  }
+router.get("/", requirePermission("orders:read"), (_req, res) => {
   const orders = db.prepare("SELECT * FROM orders ORDER BY created_at DESC, id DESC").all();
   const itemsStmt = db.prepare("SELECT * FROM order_items WHERE order_id = ?");
   res.json(orders.map((o) => formatOrderRow(o, itemsStmt.all(o.id))));
 });
 
 router.get("/:id", (req, res) => {
-  const admin = isAdminRequest(req);
+  const adminUser = resolveAdminUser(req);
+  const canReadOrders = hasPermission(adminUser, "orders:read");
   const queryPhone = req.query?.phone ? String(req.query.phone) : "";
-  if (!admin && !queryPhone.trim()) {
+  if (!canReadOrders && !queryPhone.trim()) {
     return res.status(401).json({ error: "Phone verification required" });
   }
 
   const order = db.prepare("SELECT * FROM orders WHERE UPPER(id) = UPPER(?)").get(req.params.id);
   if (!order) return res.status(404).json({ error: "Order not found" });
 
-  if (!admin && normalizeBdPhone(queryPhone) !== normalizeBdPhone(order.customer_phone)) {
+  if (!canReadOrders && normalizeBdPhone(queryPhone) !== normalizeBdPhone(order.customer_phone)) {
     return res.status(403).json({ error: "Phone number does not match this order" });
   }
 
@@ -387,10 +386,7 @@ router.post("/", (req, res, next) => {
   }
 });
 
-router.patch("/:id", (req, res) => {
-  if (!isAdminRequest(req)) {
-    return res.status(401).json({ error: "Unauthorized" });
-  }
+router.patch("/:id", requirePermission("orders:write"), (req, res) => {
   const order = db.prepare("SELECT * FROM orders WHERE UPPER(id) = UPPER(?)").get(req.params.id);
   if (!order) return res.status(404).json({ error: "Order not found" });
 
@@ -441,10 +437,11 @@ router.patch("/:id", (req, res) => {
 });
 
 router.patch("/:id/cancel", (req, res) => {
-  const admin = isAdminRequest(req);
+  const adminUser = resolveAdminUser(req);
+  const canWriteOrders = hasPermission(adminUser, "orders:write");
   const phone = req.body?.phone ? String(req.body.phone) : req.query?.phone ? String(req.query.phone) : "";
 
-  if (!admin && !phone.trim()) {
+  if (!canWriteOrders && !phone.trim()) {
     return res.status(401).json({ error: "Phone verification required" });
   }
 
@@ -453,7 +450,7 @@ router.patch("/:id/cancel", (req, res) => {
     return res.status(404).json({ error: "Order not found" });
   }
 
-  if (!admin && normalizeBdPhone(phone) !== normalizeBdPhone(order.customer_phone)) {
+  if (!canWriteOrders && normalizeBdPhone(phone) !== normalizeBdPhone(order.customer_phone)) {
     return res.status(403).json({ error: "Phone number does not match this order" });
   }
 

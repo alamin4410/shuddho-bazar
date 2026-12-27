@@ -1,11 +1,12 @@
 import assert from "node:assert/strict";
 import fs from "node:fs";
+import os from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const prodDb = path.resolve(__dirname, "..", "..", "database", "shuddho_bazar.db");
-const tmpDb = `/tmp/shuddho-e2e-${Date.now()}.db`;
+const tmpDb = path.join(os.tmpdir(), `shuddho-e2e-${Date.now()}.db`);
 fs.copyFileSync(prodDb, tmpDb);
 process.env.DATABASE_PATH = tmpDb;
 
@@ -45,15 +46,16 @@ try {
     const bad = await fetch(`${baseUrl}/api/admin/login`, {
       method: "POST",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ password: "wrong" }),
+      body: JSON.stringify({ username: "admin", password: "wrong" }),
     });
     assert.equal(bad.status, 401);
     const good = await fetch(`${baseUrl}/api/admin/login`, {
       method: "POST",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ password: "shuddho-admin-dev" }),
+      body: JSON.stringify({ username: "admin", password: "shuddho-admin-dev" }),
     }).then((r) => r.json());
     assert.equal(good.ok, true);
+    assert.equal(good.user.role, "admin");
     assert.ok(good.token);
     adminToken = good.token;
   });
@@ -267,6 +269,47 @@ try {
       body: JSON.stringify({ categories: backup.categories, coupons: backup.coupons, settings: backup.settings }),
     }).then((r) => r.json());
     assert.equal(restore.ok, true);
+  });
+
+  await check("10. RBAC Roles, Staff CRUD & Change Password", async () => {
+    const createdStaff = await fetch(`${baseUrl}/api/admin/staff`, {
+      method: "POST",
+      headers: authHeaders(),
+      body: JSON.stringify({
+        username: "e2e_cashier",
+        fullName: "E2E Cashier",
+        role: "cashier",
+        password: "cashier123",
+      }),
+    }).then((r) => r.json());
+    assert.equal(createdStaff.role, "cashier");
+
+    const cashLogin = await fetch(`${baseUrl}/api/admin/login`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ username: "e2e_cashier", password: "cashier123" }),
+    }).then((r) => r.json());
+    assert.equal(cashLogin.user.role, "cashier");
+
+    const cashHeaders = {
+      "Content-Type": "application/json",
+      Authorization: `Bearer ${cashLogin.token}`,
+    };
+    assert.equal((await fetch(`${baseUrl}/api/orders`, { headers: cashHeaders })).status, 200);
+    assert.equal((await fetch(`${baseUrl}/api/admin/staff`, { headers: cashHeaders })).status, 403);
+
+    const pwChanged = await fetch(`${baseUrl}/api/admin/change-password`, {
+      method: "POST",
+      headers: cashHeaders,
+      body: JSON.stringify({ currentPassword: "cashier123", newPassword: "cashier456" }),
+    });
+    assert.equal(pwChanged.status, 200);
+
+    const delStaff = await fetch(`${baseUrl}/api/admin/staff/${createdStaff.id}`, {
+      method: "DELETE",
+      headers: authHeaders(),
+    });
+    assert.equal(delStaff.status, 200);
   });
 
   console.log(JSON.stringify({ totalChecks: results.length, passed: results.length, results }, null, 2));

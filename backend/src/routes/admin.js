@@ -3,7 +3,15 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { Router } from "express";
 import { db, getAllSiteSettings } from "../db/database.js";
-import { getAdminPassword, issueAdminToken, requireAdmin } from "../middleware/adminAuth.js";
+import { issueAdminToken, requireAuth, requirePermission } from "../middleware/adminAuth.js";
+import {
+  VALID_ROLES,
+  getPermissionsForRole,
+  hashPassword,
+  isValidUsername,
+  normalizeUsername,
+  verifyPassword,
+} from "../utils/rbac.js";
 
 const router = Router();
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
@@ -12,6 +20,19 @@ const hdImagesDir = path.resolve(__dirname, "..", "..", "..", "frontend", "publi
 
 // Simple in-memory login rate limiter
 const loginAttempts = new Map();
+
+function formatStaffRow(row) {
+  return {
+    id: row.id,
+    username: row.username,
+    fullName: row.full_name,
+    role: row.role,
+    active: Boolean(row.active),
+    lastLoginAt: row.last_login_at || null,
+    createdAt: row.created_at,
+    updatedAt: row.updated_at,
+  };
+}
 
 router.post("/login", (req, res) => {
   const ip = req.ip || "local";
@@ -25,24 +46,223 @@ router.post("/login", (req, res) => {
     return res.status(429).json({ error: "অনেকবার ভুল চেষ্টা করা হয়েছে। ১ মিনিট পর আবার চেষ্টা করুন।" });
   }
 
-  const password = String(req.body?.password ?? "").trim();
-  if (!password || password !== getAdminPassword()) {
+  const username = normalizeUsername(req.body?.username);
+  const password = String(req.body?.password ?? "");
+  if (!username || !password) {
+    return res.status(400).json({ error: "ইউজারনেম এবং পাসওয়ার্ড উভয়ই লিখুন।" });
+  }
+
+  const user = db.prepare("SELECT * FROM admin_users WHERE username = ?").get(username);
+  if (!user || !verifyPassword(password, user.password_salt, user.password_hash)) {
     entry.count += 1;
     loginAttempts.set(ip, entry);
-    return res.status(401).json({ error: "ভুল অ্যাডমিন পাসওয়ার্ড।" });
+    return res.status(401).json({ error: "ভুল ইউজারনেম বা পাসওয়ার্ড।" });
+  }
+
+  if (user.active !== 1) {
+    return res.status(403).json({ error: "আপনার অ্যাকাউন্টটি নিষ্ক্রিয় করা হয়েছে। সুপার অ্যাডমিনের সাথে যোগাযোগ করুন।" });
   }
 
   loginAttempts.delete(ip);
-  const { token, expiresAt } = issueAdminToken();
-  res.json({ ok: true, token, expiresAt });
+  db.prepare("UPDATE admin_users SET last_login_at = datetime('now') WHERE id = ?").run(user.id);
+  const { token, expiresAt } = issueAdminToken(user);
+
+  res.json({
+    ok: true,
+    token,
+    expiresAt,
+    user: {
+      id: user.id,
+      username: user.username,
+      fullName: user.full_name,
+      role: user.role,
+      permissions: getPermissionsForRole(user.role),
+    },
+  });
 });
 
-router.get("/verify", requireAdmin, (_req, res) => {
-  res.json({ ok: true });
+router.get("/verify", requireAuth, (req, res) => {
+  res.json({ ok: true, user: req.adminUser });
+});
+
+// Change own password (for all authenticated roles: admin, manager, moderator, cashier)
+router.post("/change-password", requireAuth, (req, res) => {
+  if (req.adminUser.isSystemKey) {
+    return res.status(400).json({ error: "সিস্টেম কী দিয়ে পাসওয়ার্ড পরিবর্তন করা যাবে না। ইউজারনেম দিয়ে লগইন করুন।" });
+  }
+  const currentPassword = String(req.body?.currentPassword ?? "");
+  const newPassword = String(req.body?.newPassword ?? "");
+
+  if (!currentPassword || !newPassword) {
+    return res.status(400).json({ error: "বর্তমান এবং নতুন পাসওয়ার্ড লিখুন।" });
+  }
+  if (newPassword.length < 6 || newPassword.length > 128) {
+    return res.status(400).json({ error: "নতুন পাসওয়ার্ড কমপক্ষে ৬ অক্ষরের হতে হবে।" });
+  }
+
+  const row = db
+    .prepare("SELECT id, password_hash, password_salt FROM admin_users WHERE id = ?")
+    .get(req.adminUser.id);
+  if (!row || !verifyPassword(currentPassword, row.password_salt, row.password_hash)) {
+    return res.status(401).json({ error: "বর্তমান পাসওয়ার্ড সঠিক নয়।" });
+  }
+
+  const { salt, hash } = hashPassword(newPassword);
+  db.prepare(
+    "UPDATE admin_users SET password_hash = ?, password_salt = ?, updated_at = datetime('now') WHERE id = ?"
+  ).run(hash, salt, row.id);
+
+  res.json({ ok: true, message: "পাসওয়ার্ড সফলভাবে পরিবর্তন হয়েছে!" });
+});
+
+// Staff Management (admin only)
+router.get("/staff", requirePermission("staff:manage"), (_req, res) => {
+  const rows = db
+    .prepare(
+      "SELECT id, username, full_name, role, active, last_login_at, created_at, updated_at FROM admin_users ORDER BY id ASC"
+    )
+    .all();
+  res.json(rows.map(formatStaffRow));
+});
+
+router.post("/staff", requirePermission("staff:manage"), (req, res) => {
+  const b = req.body || {};
+  const username = normalizeUsername(b.username);
+  const fullName = String(b.fullName ?? b.full_name ?? "").trim();
+  const role = String(b.role ?? "").trim();
+  const password = String(b.password ?? "");
+  const active = b.active === false ? 0 : 1;
+
+  if (!isValidUsername(username)) {
+    return res.status(400).json({ error: "ইউজারনেম ৩–৩২ অক্ষরের ইংরেজি অক্ষর, সংখ্যা বা _ . - হতে হবে।" });
+  }
+  if (!fullName || fullName.length > 80) {
+    return res.status(400).json({ error: "সঠিক পূর্ণ নাম লিখুন (সর্বোচ্চ ৮০ অক্ষর)।" });
+  }
+  if (!VALID_ROLES.includes(role)) {
+    return res.status(400).json({ error: "সঠিক রোল নির্বাচন করুন (admin, manager, moderator, cashier)।" });
+  }
+  if (password.length < 6 || password.length > 128) {
+    return res.status(400).json({ error: "পাসওয়ার্ড কমপক্ষে ৬ অক্ষরের হতে হবে।" });
+  }
+
+  const existing = db.prepare("SELECT id FROM admin_users WHERE username = ?").get(username);
+  if (existing) {
+    return res.status(409).json({ error: "এই ইউজারনেমটি আগে থেকেই ব্যবহৃত হচ্ছে।" });
+  }
+
+  const { salt, hash } = hashPassword(password);
+  const info = db
+    .prepare(
+      `INSERT INTO admin_users (username, full_name, role, password_hash, password_salt, active)
+       VALUES (?, ?, ?, ?, ?, ?)`
+    )
+    .run(username, fullName, role, hash, salt, active);
+
+  const created = db
+    .prepare(
+      "SELECT id, username, full_name, role, active, last_login_at, created_at, updated_at FROM admin_users WHERE id = ?"
+    )
+    .get(Number(info.lastInsertRowid));
+  res.status(201).json(formatStaffRow(created));
+});
+
+router.patch("/staff/:id", requirePermission("staff:manage"), (req, res) => {
+  const targetId = Number(req.params.id);
+  if (!Number.isInteger(targetId) || targetId <= 0) {
+    return res.status(400).json({ error: "Invalid staff ID" });
+  }
+  const existing = db.prepare("SELECT * FROM admin_users WHERE id = ?").get(targetId);
+  if (!existing) {
+    return res.status(404).json({ error: "স্টাফ অ্যাকাউন্ট পাওয়া যায়নি।" });
+  }
+
+  const b = req.body || {};
+  const nextFullName =
+    b.fullName !== undefined || b.full_name !== undefined
+      ? String(b.fullName ?? b.full_name ?? "").trim()
+      : existing.full_name;
+  const nextRole = b.role !== undefined ? String(b.role).trim() : existing.role;
+  const nextActive = b.active !== undefined ? (b.active ? 1 : 0) : existing.active;
+  const nextPassword = b.password !== undefined ? String(b.password) : "";
+
+  if (!nextFullName || nextFullName.length > 80) {
+    return res.status(400).json({ error: "সঠিক পূর্ণ নাম লিখুন।" });
+  }
+  if (!VALID_ROLES.includes(nextRole)) {
+    return res.status(400).json({ error: "অবৈধ রোল।" });
+  }
+  if (nextPassword && (nextPassword.length < 6 || nextPassword.length > 128)) {
+    return res.status(400).json({ error: "নতুন পাসওয়ার্ড কমপক্ষে ৬ অক্ষরের হতে হবে।" });
+  }
+
+  if (req.adminUser.id === targetId && nextActive === 0) {
+    return res.status(400).json({ error: "নিজের অ্যাকাউন্ট নিষ্ক্রিয় করা যাবে না।" });
+  }
+  if (req.adminUser.id === targetId && nextRole !== "admin") {
+    return res.status(400).json({ error: "নিজের অ্যাডমিন রোল পরিবর্তন করা যাবে না।" });
+  }
+
+  if (existing.role === "admin" && existing.active === 1 && (nextRole !== "admin" || nextActive === 0)) {
+    const activeAdmins = db
+      .prepare("SELECT COUNT(*) AS c FROM admin_users WHERE role = 'admin' AND active = 1")
+      .get().c;
+    if (activeAdmins <= 1) {
+      return res.status(409).json({ error: "সিস্টেমে অন্তত একজন সক্রিয় Admin থাকা আবশ্যক।" });
+    }
+  }
+
+  if (nextPassword) {
+    const { salt, hash } = hashPassword(nextPassword);
+    db.prepare(
+      `UPDATE admin_users
+       SET full_name = ?, role = ?, active = ?, password_hash = ?, password_salt = ?, updated_at = datetime('now')
+       WHERE id = ?`
+    ).run(nextFullName, nextRole, nextActive, hash, salt, targetId);
+  } else {
+    db.prepare(
+      `UPDATE admin_users
+       SET full_name = ?, role = ?, active = ?, updated_at = datetime('now')
+       WHERE id = ?`
+    ).run(nextFullName, nextRole, nextActive, targetId);
+  }
+
+  const updated = db
+    .prepare(
+      "SELECT id, username, full_name, role, active, last_login_at, created_at, updated_at FROM admin_users WHERE id = ?"
+    )
+    .get(targetId);
+  res.json(formatStaffRow(updated));
+});
+
+router.delete("/staff/:id", requirePermission("staff:manage"), (req, res) => {
+  const targetId = Number(req.params.id);
+  if (!Number.isInteger(targetId) || targetId <= 0) {
+    return res.status(400).json({ error: "Invalid staff ID" });
+  }
+  if (req.adminUser.id === targetId) {
+    return res.status(400).json({ error: "নিজের অ্যাকাউন্ট রিমুভ করা যাবে না।" });
+  }
+  const existing = db.prepare("SELECT * FROM admin_users WHERE id = ?").get(targetId);
+  if (!existing) {
+    return res.status(404).json({ error: "স্টাফ অ্যাকাউন্ট পাওয়া যায়নি।" });
+  }
+
+  if (existing.role === "admin" && existing.active === 1) {
+    const activeAdmins = db
+      .prepare("SELECT COUNT(*) AS c FROM admin_users WHERE role = 'admin' AND active = 1")
+      .get().c;
+    if (activeAdmins <= 1) {
+      return res.status(409).json({ error: "সর্বশেষ সক্রিয় Admin অ্যাকাউন্ট রিমুভ করা যাবে না।" });
+    }
+  }
+
+  db.prepare("DELETE FROM admin_users WHERE id = ?").run(targetId);
+  res.json({ ok: true, id: targetId });
 });
 
 // Analytics Dashboard
-router.get("/analytics", requireAdmin, (_req, res) => {
+router.get("/analytics", requirePermission("analytics:read"), (_req, res) => {
   const orderStats = db.prepare(`
     SELECT
       COUNT(*) AS totalOrders,
@@ -92,13 +312,13 @@ router.get("/analytics", requireAdmin, (_req, res) => {
   });
 });
 
-// Categories (GET public, mutations admin)
+// Categories (GET public, mutations admin/manager)
 router.get("/categories", (_req, res) => {
   const rows = db.prepare("SELECT * FROM categories ORDER BY sort_order ASC, name ASC").all();
   res.json(rows.map((r) => ({ ...r, active: Boolean(r.active) })));
 });
 
-router.post("/categories", requireAdmin, (req, res) => {
+router.post("/categories", requirePermission("categories:write"), (req, res) => {
   const b = req.body || {};
   const slug = String(b.slug ?? "").trim().toLowerCase().replace(/[^a-z0-9-_]/g, "");
   const name = String(b.name ?? "").trim();
@@ -118,7 +338,7 @@ router.post("/categories", requireAdmin, (req, res) => {
   res.status(201).json(db.prepare("SELECT * FROM categories WHERE slug = ?").get(slug));
 });
 
-router.patch("/categories/:slug", requireAdmin, (req, res) => {
+router.patch("/categories/:slug", requirePermission("categories:write"), (req, res) => {
   const { slug } = req.params;
   const existing = db.prepare("SELECT * FROM categories WHERE slug = ?").get(slug);
   if (!existing) return res.status(404).json({ error: "Category not found" });
@@ -134,19 +354,19 @@ router.patch("/categories/:slug", requireAdmin, (req, res) => {
   res.json({ ...db.prepare("SELECT * FROM categories WHERE slug = ?").get(slug), active: Boolean(active) });
 });
 
-router.delete("/categories/:slug", requireAdmin, (req, res) => {
+router.delete("/categories/:slug", requirePermission("categories:write"), (req, res) => {
   const { slug } = req.params;
   db.prepare("DELETE FROM categories WHERE slug = ?").run(slug);
   res.json({ ok: true, slug });
 });
 
 // Coupons CRUD
-router.get("/coupons", requireAdmin, (_req, res) => {
+router.get("/coupons", requirePermission("coupons:read"), (_req, res) => {
   const rows = db.prepare("SELECT * FROM coupons ORDER BY code ASC").all();
   res.json(rows.map((r) => ({ ...r, active: Boolean(r.active) })));
 });
 
-router.post("/coupons", requireAdmin, (req, res) => {
+router.post("/coupons", requirePermission("coupons:write"), (req, res) => {
   const b = req.body || {};
   const code = String(b.code ?? "").trim().toUpperCase().replace(/[^A-Z0-9_-]/g, "");
   const type = b.type === "free_shipping" ? "free_shipping" : "percent";
@@ -164,7 +384,7 @@ router.post("/coupons", requireAdmin, (req, res) => {
   res.status(201).json({ ...row, active: Boolean(row.active) });
 });
 
-router.patch("/coupons/:code", requireAdmin, (req, res) => {
+router.patch("/coupons/:code", requirePermission("coupons:write"), (req, res) => {
   const code = String(req.params.code || "").toUpperCase();
   const existing = db.prepare("SELECT * FROM coupons WHERE code = ?").get(code);
   if (!existing) return res.status(404).json({ error: "Coupon not found" });
@@ -174,7 +394,7 @@ router.patch("/coupons/:code", requireAdmin, (req, res) => {
   res.json({ ...existing, active: Boolean(active) });
 });
 
-router.delete("/coupons/:code", requireAdmin, (req, res) => {
+router.delete("/coupons/:code", requirePermission("coupons:write"), (req, res) => {
   const code = String(req.params.code || "").toUpperCase();
   db.prepare("DELETE FROM coupons WHERE code = ?").run(code);
   res.json({ ok: true, code });
@@ -185,7 +405,7 @@ router.get("/settings", (_req, res) => {
   res.json(getAllSiteSettings());
 });
 
-router.put("/settings/:key", requireAdmin, (req, res) => {
+router.put("/settings/:key", requirePermission("settings:write"), (req, res) => {
   const { key } = req.params;
   const allowedKeys = new Set(["brand", "hero", "trustBadges", "promo", "delivery", "about"]);
   if (!allowedKeys.has(key)) {
@@ -205,7 +425,7 @@ router.put("/settings/:key", requireAdmin, (req, res) => {
 });
 
 // Reviews list across all products
-router.get("/reviews", requireAdmin, (_req, res) => {
+router.get("/reviews", requirePermission("reviews:read"), (_req, res) => {
   const rows = db.prepare(`
     SELECT r.id, r.product_id AS productId, p.name AS productName, r.author, r.location, r.review_date AS date, r.comment, r.rating, r.verified
     FROM reviews r
@@ -216,7 +436,7 @@ router.get("/reviews", requireAdmin, (_req, res) => {
 });
 
 // Media upload & gallery
-router.get("/media", requireAdmin, (_req, res) => {
+router.get("/media", requirePermission("media:read"), (_req, res) => {
   const uploaded = db.prepare("SELECT * FROM media_assets ORDER BY id DESC").all();
   let hdFiles = [];
   if (fs.existsSync(hdImagesDir)) {
@@ -231,7 +451,7 @@ router.get("/media", requireAdmin, (_req, res) => {
   });
 });
 
-router.post("/upload", requireAdmin, (req, res) => {
+router.post("/upload", requirePermission("media:write"), (req, res) => {
   const { filename, dataUrl } = req.body || {};
   if (typeof dataUrl !== "string" || !dataUrl.startsWith("data:image/")) {
     return res.status(400).json({ error: "বৈধ ছবি (PNG/JPG/WEBP) নির্বাচন করুন।" });
@@ -260,8 +480,8 @@ router.post("/upload", requireAdmin, (req, res) => {
   res.status(201).json({ ok: true, filename: finalName, url, size: buf.length });
 });
 
-// Full JSON backup export
-router.get("/backup", requireAdmin, (_req, res) => {
+// Full JSON backup export (admin only)
+router.get("/backup", requirePermission("backup:read"), (_req, res) => {
   const products = db.prepare("SELECT * FROM products ORDER BY id DESC").all();
   const categories = db.prepare("SELECT * FROM categories ORDER BY sort_order ASC").all();
   const coupons = db.prepare("SELECT * FROM coupons ORDER BY code ASC").all();
@@ -279,8 +499,8 @@ router.get("/backup", requireAdmin, (_req, res) => {
   });
 });
 
-// Restore categories, coupons, and settings from JSON backup
-router.post("/restore", requireAdmin, (req, res) => {
+// Restore categories, coupons, and settings from JSON backup (admin only)
+router.post("/restore", requirePermission("backup:write"), (req, res) => {
   const b = req.body || {};
   try {
     db.exec("BEGIN IMMEDIATE");

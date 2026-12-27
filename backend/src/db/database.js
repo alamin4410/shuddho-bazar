@@ -2,6 +2,7 @@ import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { DatabaseSync } from "node:sqlite";
+import { hashPassword } from "../utils/rbac.js";
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const rawDbEnv = process.env.DATABASE_PATH;
@@ -28,6 +29,7 @@ db.exec(`
   CREATE INDEX IF NOT EXISTS idx_order_items_order_id ON order_items(order_id);
   CREATE INDEX IF NOT EXISTS idx_products_category_slug ON products(category_slug);
   CREATE INDEX IF NOT EXISTS idx_reviews_product_id ON reviews(product_id);
+  CREATE INDEX IF NOT EXISTS idx_admin_users_username ON admin_users(username);
 `);
 
 // Idempotent column migrations for pre-existing shuddho_bazar.db files
@@ -135,6 +137,21 @@ const insertSetting = db.prepare(
 );
 for (const [key, value] of Object.entries(DEFAULT_SITE_SETTINGS)) {
   insertSetting.run(key, JSON.stringify(value));
+}
+
+// Bootstrap initial super admin account if admin_users table is empty
+const adminCount = db.prepare("SELECT COUNT(*) AS c FROM admin_users").get().c;
+if (adminCount === 0) {
+  const initialPassword =
+    process.env.ADMIN_INITIAL_PASSWORD ||
+    process.env.ADMIN_PASSWORD ||
+    process.env.ADMIN_API_KEY ||
+    "shuddho-admin-dev";
+  const { salt, hash } = hashPassword(initialPassword);
+  db.prepare(
+    `INSERT INTO admin_users (username, full_name, role, password_hash, password_salt, active)
+     VALUES (?, ?, 'admin', ?, ?, 1)`
+  ).run("admin", "সুপার অ্যাডমিন", hash, salt);
 }
 
 export function getAllSiteSettings() {

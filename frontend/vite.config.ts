@@ -1,3 +1,4 @@
+import { fileURLToPath } from "node:url";
 import { defineConfig } from "vite";
 import react from "@vitejs/plugin-react";
 
@@ -44,25 +45,26 @@ export default defineConfig(() => ({
     rollupOptions: {
       output: {
         manualChunks(id) {
-          if (id.includes("/src/data/products")) {
+          const normalizedId = id.replace(/\\/g, "/");
+          if (normalizedId.includes("/src/data/products")) {
             return "catalog-data";
           }
-          if (id.includes("node_modules")) {
+          if (normalizedId.includes("node_modules")) {
             if (
-              id.includes("/react/") ||
-              id.includes("/react-dom/") ||
-              id.includes("/react-router")
+              normalizedId.includes("/react/") ||
+              normalizedId.includes("/react-dom/") ||
+              normalizedId.includes("/react-router")
             ) {
               return "react-vendor";
             }
-            if (id.includes("/framer-motion/") || id.includes("/motion-dom/")) {
+            if (normalizedId.includes("/framer-motion/") || normalizedId.includes("/motion-dom/")) {
               return "motion-vendor";
             }
             if (
-              id.includes("/@radix-ui/") ||
-              id.includes("/lucide-react/") ||
-              id.includes("/sonner/") ||
-              id.includes("/embla-carousel")
+              normalizedId.includes("/@radix-ui/") ||
+              normalizedId.includes("/lucide-react/") ||
+              normalizedId.includes("/sonner/") ||
+              normalizedId.includes("/embla-carousel")
             ) {
               return "ui-vendor";
             }
@@ -73,7 +75,7 @@ export default defineConfig(() => ({
   },
   resolve: {
     alias: {
-      "@": decodeURIComponent(new URL("./src", import.meta.url).pathname),
+      "@": fileURLToPath(new URL("./src", import.meta.url)),
     },
   },
 }));

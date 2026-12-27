@@ -1,5 +1,26 @@
 const TOKEN_KEY = "shuddho_admin_token";
 
+export type AdminRole = "admin" | "manager" | "moderator" | "cashier";
+
+export interface AdminUser {
+  id: number;
+  username: string;
+  fullName: string;
+  role: AdminRole;
+  permissions: string[];
+}
+
+export interface StaffMember {
+  id: number;
+  username: string;
+  fullName: string;
+  role: AdminRole;
+  active: boolean;
+  lastLoginAt: string | null;
+  createdAt: string;
+  updatedAt: string;
+}
+
 export function getAdminToken(): string | null {
   try {
     return sessionStorage.getItem(TOKEN_KEY);
@@ -34,12 +55,35 @@ async function adminFetch<T>(url: string, options: RequestInit = {}): Promise<T>
 }
 
 export const adminApi = {
-  login: (password: string) =>
-    adminFetch<{ ok: boolean; token: string; expiresAt: number }>("/api/admin/login", {
+  login: (username: string, password: string) =>
+    adminFetch<{ ok: boolean; token: string; expiresAt: number; user: AdminUser }>("/api/admin/login", {
       method: "POST",
-      body: JSON.stringify({ password }),
+      body: JSON.stringify({ username, password }),
     }),
-  verify: () => adminFetch<{ ok: boolean }>("/api/admin/verify"),
+  verify: () => adminFetch<{ ok: boolean; user: AdminUser }>("/api/admin/verify"),
+  changePassword: (currentPassword: string, newPassword: string) =>
+    adminFetch<{ ok: boolean; message: string }>("/api/admin/change-password", {
+      method: "POST",
+      body: JSON.stringify({ currentPassword, newPassword }),
+    }),
+  getStaff: () => adminFetch<StaffMember[]>("/api/admin/staff"),
+  createStaff: (payload: { username: string; fullName: string; role: AdminRole; password: string; active?: boolean }) =>
+    adminFetch<StaffMember>("/api/admin/staff", {
+      method: "POST",
+      body: JSON.stringify(payload),
+    }),
+  updateStaff: (
+    id: number,
+    payload: { fullName?: string; role?: AdminRole; active?: boolean; password?: string }
+  ) =>
+    adminFetch<StaffMember>(`/api/admin/staff/${id}`, {
+      method: "PATCH",
+      body: JSON.stringify(payload),
+    }),
+  deleteStaff: (id: number) =>
+    adminFetch<{ ok: boolean; id: number }>(`/api/admin/staff/${id}`, {
+      method: "DELETE",
+    }),
   getAnalytics: () => adminFetch<any>("/api/admin/analytics"),
   getOrders: () => adminFetch<any[]>("/api/orders"),
   updateOrder: (id: string, payload: { status?: string; courier?: string; trackingCode?: string; estimatedDelivery?: string }) =>

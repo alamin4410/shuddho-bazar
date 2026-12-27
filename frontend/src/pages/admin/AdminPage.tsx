@@ -11,6 +11,7 @@ import {
   FileText,
   FolderKanban,
   Image as ImageIcon,
+  KeyRound,
   LayoutDashboard,
   Lock,
   LogOut,
@@ -19,6 +20,7 @@ import {
   Package,
   Plus,
   Search,
+  Shield,
   ShoppingBag,
   Sliders,
   Sprout,
@@ -27,14 +29,16 @@ import {
   Trash2,
   Truck,
   Upload,
+  User,
   X,
 } from "lucide-react";
 import { useStore } from "@/context/StoreContext";
 import { type Product } from "@/data/products";
 import { InvoiceDialog } from "@/components/InvoiceDialog";
 import { formatBDT, toBengaliNumber } from "@/lib/utils";
-import { adminApi, getAdminToken, setAdminToken } from "./adminApi";
+import { adminApi, getAdminToken, setAdminToken, type AdminUser } from "./adminApi";
 import { AdminBackupTab, AdminCmsTab, AdminInboxReviewsTab, AdminMediaTab } from "./AdminCmsMediaTabs";
+import { AdminStaffTab, ROLE_META } from "./AdminStaffTab";
 
 type AdminTab =
   | "dashboard"
@@ -45,18 +49,20 @@ type AdminTab =
   | "cms"
   | "media"
   | "inbox"
-  | "backup";
+  | "backup"
+  | "staff";
 
-const NAV_ITEMS: Array<{ id: AdminTab; label: string; icon: React.ElementType }> = [
-  { id: "dashboard", label: "Dashboard (ড্যাশবোর্ড)", icon: LayoutDashboard },
-  { id: "products", label: "Products (পণ্য ও দাম)", icon: Package },
-  { id: "categories", label: "Categories (ক্যাটাগরি)", icon: FolderKanban },
-  { id: "orders", label: "Orders (অর্ডার ও কুরিয়ার)", icon: ShoppingBag },
-  { id: "coupons", label: "Coupons (কুপন ও অফার)", icon: Tag },
-  { id: "cms", label: "CMS / সাইট এডিটর", icon: Sliders },
-  { id: "media", label: "Media (ছবি আপলোড)", icon: ImageIcon },
-  { id: "inbox", label: "Inbox & Reviews", icon: MessageSquare },
-  { id: "backup", label: "Backup & Restore", icon: DatabaseBackup },
+const NAV_ITEMS: Array<{ id: AdminTab; label: string; icon: React.ElementType; requiredPerm: string }> = [
+  { id: "dashboard", label: "Dashboard (ড্যাশবোর্ড)", icon: LayoutDashboard, requiredPerm: "analytics:read" },
+  { id: "products", label: "Products (পণ্য ও দাম)", icon: Package, requiredPerm: "products:write" },
+  { id: "categories", label: "Categories (ক্যাটাগরি)", icon: FolderKanban, requiredPerm: "categories:write" },
+  { id: "orders", label: "Orders (অর্ডার ও কুরিয়ার)", icon: ShoppingBag, requiredPerm: "orders:read" },
+  { id: "coupons", label: "Coupons (কুপন ও অফার)", icon: Tag, requiredPerm: "coupons:read" },
+  { id: "cms", label: "CMS / সাইট এডিটর", icon: Sliders, requiredPerm: "settings:write" },
+  { id: "media", label: "Media (ছবি আপলোড)", icon: ImageIcon, requiredPerm: "media:read" },
+  { id: "inbox", label: "Inbox & Reviews", icon: MessageSquare, requiredPerm: "inbox:read" },
+  { id: "backup", label: "Backup & Restore", icon: DatabaseBackup, requiredPerm: "backup:read" },
+  { id: "staff", label: "Staff & Roles (স্টাফ ও রোল)", icon: Shield, requiredPerm: "staff:manage" },
 ];
 
 const ORDER_STATUSES = ["প্রক্রিয়াধীন", "পাঠানো হয়েছে", "ডেলিভারি সম্পন্ন", "বাতিল"] as const;
@@ -74,14 +80,30 @@ function autoSlug(input: string) {
 
 export function AdminPage() {
   const { products, categories, siteSettings, refreshSiteData, setInvoiceOrder } = useStore();
-  const [authed, setAuthed] = useState(false);
+  const [currentUser, setCurrentUser] = useState<AdminUser | null>(null);
   const [checkingAuth, setCheckingAuth] = useState(true);
+  const [username, setUsername] = useState("");
   const [password, setPassword] = useState("");
   const [showPass, setShowPass] = useState(false);
   const [loginLoading, setLoginLoading] = useState(false);
 
+  const [passModalOpen, setPassModalOpen] = useState(false);
+  const [currentPass, setCurrentPass] = useState("");
+  const [newPass, setNewPass] = useState("");
+  const [confirmPass, setConfirmPass] = useState("");
+  const [showCurrentPass, setShowCurrentPass] = useState(false);
+  const [showNewPass, setShowNewPass] = useState(false);
+  const [changingPass, setChangingPass] = useState(false);
+
   const [activeTab, setActiveTab] = useState<AdminTab>("dashboard");
   const [sidebarOpen, setSidebarOpen] = useState(false);
+
+  const authed = Boolean(currentUser);
+  const hasPerm = (perm: string) => Boolean(currentUser?.permissions?.includes(perm));
+  const allowedNavItems = useMemo(
+    () => NAV_ITEMS.filter((item) => Boolean(currentUser?.permissions?.includes(item.requiredPerm))),
+    [currentUser]
+  );
 
   const [analytics, setAnalytics] = useState<any>(null);
   const [orders, setOrders] = useState<any[]>([]);
@@ -123,24 +145,32 @@ export function AdminPage() {
     }
     adminApi
       .verify()
-      .then(() => {
-        setAuthed(true);
-        void loadAdminData();
+      .then((res) => {
+        setCurrentUser(res.user);
+        void loadAdminData(res.user);
       })
       .catch(() => {
         setAdminToken(null);
-        setAuthed(false);
+        setCurrentUser(null);
       })
       .finally(() => setCheckingAuth(false));
   }, []);
 
-  const loadAdminData = async () => {
+  useEffect(() => {
+    if (allowedNavItems.length > 0 && !allowedNavItems.some((item) => item.id === activeTab)) {
+      setActiveTab(allowedNavItems[0].id);
+    }
+  }, [allowedNavItems, activeTab]);
+
+  const loadAdminData = async (userArg?: AdminUser | null) => {
+    const activeUser = userArg ?? currentUser;
+    const perms = new Set(activeUser?.permissions || []);
     try {
       const [a, o, c, m] = await Promise.all([
-        adminApi.getAnalytics(),
-        adminApi.getOrders(),
-        adminApi.getCoupons(),
-        adminApi.getMedia(),
+        perms.has("analytics:read") ? adminApi.getAnalytics() : Promise.resolve(null),
+        perms.has("orders:read") ? adminApi.getOrders() : Promise.resolve([]),
+        perms.has("coupons:read") ? adminApi.getCoupons() : Promise.resolve([]),
+        perms.has("media:read") ? adminApi.getMedia() : Promise.resolve({ uploaded: [], builtin: [] }),
       ]);
       setAnalytics(a);
       setOrders(o);
@@ -164,12 +194,13 @@ export function AdminPage() {
     e.preventDefault();
     setLoginLoading(true);
     try {
-      const res = await adminApi.login(password);
+      const res = await adminApi.login(username.trim(), password);
       setAdminToken(res.token);
-      setAuthed(true);
+      setCurrentUser(res.user);
       setPassword("");
-      toast.success("অ্যাডমিন প্যানেলে স্বাগতম!");
-      await Promise.all([loadAdminData(), refreshSiteData()]);
+      setActiveTab("dashboard");
+      toast.success(`${res.user.fullName} — প্যানেলে স্বাগতম!`);
+      await Promise.all([loadAdminData(res.user), refreshSiteData()]);
     } catch (err: any) {
       toast.error(err.message || "লগইন ব্যর্থ হয়েছে");
     } finally {
@@ -177,9 +208,37 @@ export function AdminPage() {
     }
   };
 
+  const handleChangePassword = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (newPass.length < 6) {
+      toast.error("নতুন পাসওয়ার্ড কমপক্ষে ৬ অক্ষরের হতে হবে।");
+      return;
+    }
+    if (newPass !== confirmPass) {
+      toast.error("নতুন পাসওয়ার্ড ও নিশ্চিতকরণ পাসওয়ার্ড মিলছে না।");
+      return;
+    }
+    setChangingPass(true);
+    try {
+      await adminApi.changePassword(currentPass, newPass);
+      toast.success("পাসওয়ার্ড সফলভাবে পরিবর্তন হয়েছে!");
+      setPassModalOpen(false);
+      setCurrentPass("");
+      setNewPass("");
+      setConfirmPass("");
+    } catch (err: any) {
+      toast.error(err.message || "পাসওয়ার্ড পরিবর্তন করা যায়নি");
+    } finally {
+      setChangingPass(false);
+    }
+  };
+
   const handleLogout = () => {
     setAdminToken(null);
-    setAuthed(false);
+    setCurrentUser(null);
+    setAnalytics(null);
+    setOrders([]);
+    setCoupons([]);
     toast.success("লগআউট সম্পন্ন হয়েছে");
   };
 
@@ -379,17 +438,34 @@ export function AdminPage() {
               <Lock className="h-5 w-5" />
             </span>
             <div>
-              <h1 className="font-display text-2xl font-bold text-[#0D3326]">Admin Panel Login</h1>
-              <p className="text-xs text-[#2A4D40]">{siteSettings.brand.name} — ১০০% স্টোর কন্ট্রোল</p>
+              <h1 className="font-display text-2xl font-bold text-[#0D3326]">Staff &amp; Admin Login</h1>
+              <p className="text-xs text-[#2A4D40]">{siteSettings.brand.name} — রোল-ভিত্তিক স্টোর কন্ট্রোল</p>
             </div>
           </div>
 
           <label className="block text-xs font-bold text-[#0D3326]">
-            অ্যাডমিন পাসওয়ার্ড
+            ইউজারনেম (Username)
+            <div className="relative mt-1.5">
+              <User className="pointer-events-none absolute left-3.5 top-1/2 h-4 w-4 -translate-y-1/2 text-[#2A4D40]" />
+              <input
+                type="text"
+                required
+                autoComplete="username"
+                value={username}
+                onChange={(e) => setUsername(e.target.value)}
+                placeholder="ইউজারনেম লিখুন..."
+                className="h-11 w-full rounded-xl border border-[#19674D]/65 bg-white pl-10 pr-3.5 text-sm font-medium focus:border-[#0D3B2C] focus:outline-none"
+              />
+            </div>
+          </label>
+
+          <label className="block text-xs font-bold text-[#0D3326]">
+            পাসওয়ার্ড (Password)
             <div className="relative mt-1.5">
               <input
                 type={showPass ? "text" : "password"}
                 required
+                autoComplete="current-password"
                 value={password}
                 onChange={(e) => setPassword(e.target.value)}
                 placeholder="পাসওয়ার্ড লিখুন..."
@@ -415,7 +491,7 @@ export function AdminPage() {
           </button>
 
           <div className="flex items-center justify-between pt-2 text-xs text-[#2A4D40]">
-            <span>ডিফল্ট ডেভ কী: <code className="rounded bg-white px-1.5 py-0.5 font-mono">shuddho-admin-dev</code></span>
+            <span>অনুমোদিত স্টাফদের জন্য সংরক্ষিত</span>
             <Link to="/" className="font-bold text-[#0D3B2C] hover:underline">
               ← স্টোরে ফিরুন
             </Link>
@@ -449,7 +525,7 @@ export function AdminPage() {
         </div>
 
         <nav className="flex-1 space-y-1 overflow-y-auto p-3">
-          {NAV_ITEMS.map((item) => {
+          {allowedNavItems.map((item) => {
             const Icon = item.icon;
             const active = activeTab === item.id;
             return (
@@ -474,6 +550,24 @@ export function AdminPage() {
         </nav>
 
         <div className="space-y-2 border-t border-[#2A8C6A]/50 p-3">
+          {currentUser && (
+            <div className="rounded-xl bg-[#144D3A] p-2.5 text-xs">
+              <div className="flex items-center justify-between gap-2">
+                <p className="truncate font-bold text-white">{currentUser.fullName}</p>
+                <span className="shrink-0 rounded-full bg-[#9EE0C7] px-2 py-0.5 text-[10px] font-bold text-[#0D3B2C]">
+                  {ROLE_META[currentUser.role]?.label || currentUser.role}
+                </span>
+              </div>
+              <p className="mt-0.5 truncate font-mono text-[10px] text-[#BEEAD9]">@{currentUser.username}</p>
+            </div>
+          )}
+          <button
+            type="button"
+            onClick={() => setPassModalOpen(true)}
+            className="flex w-full items-center justify-center gap-2 rounded-xl border border-[#3FA882]/70 bg-[#144D3A] py-2 text-xs font-bold text-[#E2F1EC] hover:bg-[#1E6D52]"
+          >
+            <KeyRound className="h-3.5 w-3.5" /> পাসওয়ার্ড পরিবর্তন
+          </button>
           <Link
             to="/"
             className="flex w-full items-center justify-center gap-2 rounded-xl border border-[#3FA882] bg-[#175742] py-2 text-xs font-bold text-white hover:bg-[#1E6D52]"
@@ -502,23 +596,33 @@ export function AdminPage() {
               <Menu className="h-5 w-5" />
             </button>
             <h1 className="font-display text-lg font-bold text-[#0D3326] sm:text-xl">
-              {NAV_ITEMS.find((n) => n.id === activeTab)?.label}
+              {allowedNavItems.find((n) => n.id === activeTab)?.label}
             </h1>
           </div>
           <div className="flex items-center gap-2">
             <button
               type="button"
-              onClick={openCreateProduct}
-              className="inline-flex items-center gap-1.5 rounded-full bg-[#0D3B2C] px-3.5 py-2 text-xs font-bold text-white hover:bg-[#175742]"
+              onClick={() => setPassModalOpen(true)}
+              className="inline-flex items-center gap-1.5 rounded-full border border-[#19674D]/55 bg-white px-3 py-2 text-xs font-bold text-[#0D3326] hover:bg-[#E2F1EC]"
             >
-              <Plus className="h-3.5 w-3.5" /> নতুন পণ্য
+              <KeyRound className="h-3.5 w-3.5" />
+              <span className="hidden sm:inline">পাসওয়ার্ড পরিবর্তন</span>
             </button>
+            {hasPerm("products:write") && (
+              <button
+                type="button"
+                onClick={openCreateProduct}
+                className="inline-flex items-center gap-1.5 rounded-full bg-[#0D3B2C] px-3.5 py-2 text-xs font-bold text-white hover:bg-[#175742]"
+              >
+                <Plus className="h-3.5 w-3.5" /> নতুন পণ্য
+              </button>
+            )}
           </div>
         </header>
 
         <main className="flex-1 p-4 sm:p-6 space-y-6">
           {/* 1. DASHBOARD */}
-          {activeTab === "dashboard" && (
+          {activeTab === "dashboard" && hasPerm("analytics:read") && (
             <div className="space-y-6">
               <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 xl:grid-cols-4">
                 <div className="rounded-2xl border border-[#19674D]/65 bg-mint-fine-grid p-5 shadow-sm">
@@ -596,7 +700,7 @@ export function AdminPage() {
           )}
 
           {/* 2. PRODUCTS */}
-          {activeTab === "products" && (
+          {activeTab === "products" && hasPerm("products:write") && (
             <div className="space-y-4">
               <div className="flex flex-wrap items-center justify-between gap-3">
                 <div className="flex flex-wrap items-center gap-2 flex-1">
@@ -726,7 +830,7 @@ export function AdminPage() {
           )}
 
           {/* 3. CATEGORIES (Full Edit, Icon, Active Toggle, Sort Order) */}
-          {activeTab === "categories" && (
+          {activeTab === "categories" && hasPerm("categories:write") && (
             <div className="space-y-5">
               <form
                 onSubmit={async (e) => {
@@ -846,7 +950,7 @@ export function AdminPage() {
           )}
 
           {/* 4. ORDERS (Full Details, Courier, Tracking, Print Invoice) */}
-          {activeTab === "orders" && (
+          {activeTab === "orders" && hasPerm("orders:read") && (
             <div className="space-y-4">
               <div className="flex flex-wrap items-center justify-between gap-3">
                 <div className="flex flex-wrap gap-1.5">
@@ -987,64 +1091,70 @@ export function AdminPage() {
           )}
 
           {/* 5. COUPONS */}
-          {activeTab === "coupons" && (
+          {activeTab === "coupons" && hasPerm("coupons:read") && (
             <div className="space-y-5">
-              <form
-                onSubmit={async (e) => {
-                  e.preventDefault();
-                  try {
-                    await adminApi.saveCoupon({
-                      code: newCouponCode,
-                      type: newCouponType,
-                      value: newCouponValue,
-                    });
-                    setNewCouponCode("");
-                    await loadAdminData();
-                    toast.success("কুপন যুক্ত হয়েছে!");
-                  } catch (err: any) {
-                    toast.error(err.message);
-                  }
-                }}
-                className="flex flex-wrap items-end gap-3 rounded-2xl border border-[#19674D]/65 bg-mint-fine-grid-soft p-5"
-              >
-                <label className="text-xs font-bold text-[#0D3326]">
-                  কুপন কোড
-                  <input
-                    required
-                    value={newCouponCode}
-                    onChange={(e) => setNewCouponCode(e.target.value.toUpperCase())}
-                    placeholder="EID15"
-                    className="mt-1 block h-10 rounded-xl border border-[#19674D]/55 bg-white px-3 text-sm uppercase"
-                  />
-                </label>
-                <label className="text-xs font-bold text-[#0D3326]">
-                  ধরন
-                  <select
-                    value={newCouponType}
-                    onChange={(e) => setNewCouponType(e.target.value as any)}
-                    className="mt-1 block h-10 rounded-xl border border-[#19674D]/55 bg-white px-3 text-sm"
-                  >
-                    <option value="percent">শতাংশ ছাড় (%)</option>
-                    <option value="free_shipping">ফ্রি ডেলিভারি</option>
-                  </select>
-                </label>
-                {newCouponType === "percent" && (
+              {hasPerm("coupons:write") ? (
+                <form
+                  onSubmit={async (e) => {
+                    e.preventDefault();
+                    try {
+                      await adminApi.saveCoupon({
+                        code: newCouponCode,
+                        type: newCouponType,
+                        value: newCouponValue,
+                      });
+                      setNewCouponCode("");
+                      await loadAdminData();
+                      toast.success("কুপন যুক্ত হয়েছে!");
+                    } catch (err: any) {
+                      toast.error(err.message);
+                    }
+                  }}
+                  className="flex flex-wrap items-end gap-3 rounded-2xl border border-[#19674D]/65 bg-mint-fine-grid-soft p-5"
+                >
                   <label className="text-xs font-bold text-[#0D3326]">
-                    ছাড় (%)
+                    কুপন কোড
                     <input
-                      type="number"
-                      min={1}
-                      max={100}
-                      value={newCouponValue}
-                      onChange={(e) => setNewCouponValue(Number(e.target.value))}
-                      className="mt-1 block h-10 w-24 rounded-xl border border-[#19674D]/55 bg-white px-3 text-sm"
+                      required
+                      value={newCouponCode}
+                      onChange={(e) => setNewCouponCode(e.target.value.toUpperCase())}
+                      placeholder="EID15"
+                      className="mt-1 block h-10 rounded-xl border border-[#19674D]/55 bg-white px-3 text-sm uppercase"
                     />
                   </label>
-                )}
-                <button type="submit" className="h-10 rounded-full bg-[#0D3B2C] px-5 text-xs font-bold text-white hover:bg-[#175742]">
-                  + কুপন তৈরি
-                </button>
-              </form>
+                  <label className="text-xs font-bold text-[#0D3326]">
+                    ধরন
+                    <select
+                      value={newCouponType}
+                      onChange={(e) => setNewCouponType(e.target.value as any)}
+                      className="mt-1 block h-10 rounded-xl border border-[#19674D]/55 bg-white px-3 text-sm"
+                    >
+                      <option value="percent">শতাংশ ছাড় (%)</option>
+                      <option value="free_shipping">ফ্রি ডেলিভারি</option>
+                    </select>
+                  </label>
+                  {newCouponType === "percent" && (
+                    <label className="text-xs font-bold text-[#0D3326]">
+                      ছাড় (%)
+                      <input
+                        type="number"
+                        min={1}
+                        max={100}
+                        value={newCouponValue}
+                        onChange={(e) => setNewCouponValue(Number(e.target.value))}
+                        className="mt-1 block h-10 w-24 rounded-xl border border-[#19674D]/55 bg-white px-3 text-sm"
+                      />
+                    </label>
+                  )}
+                  <button type="submit" className="h-10 rounded-full bg-[#0D3B2C] px-5 text-xs font-bold text-white hover:bg-[#175742]">
+                    + কুপন তৈরি
+                  </button>
+                </form>
+              ) : (
+                <div className="rounded-2xl border border-[#19674D]/45 bg-mint-fine-grid-soft px-4 py-3 text-xs font-semibold text-[#2A4D40]">
+                  আপনি বর্তমানে সক্রিয় কুপনগুলো শুধুমাত্র দেখতে পারবেন (Read-Only)। কুপন তৈরি বা পরিবর্তন করতে Admin বা Manager রোল প্রয়োজন।
+                </div>
+              )}
 
               <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-3">
                 {coupons.map((cp) => (
@@ -1056,28 +1166,40 @@ export function AdminPage() {
                       </p>
                     </div>
                     <div className="flex items-center gap-2">
-                      <button
-                        type="button"
-                        onClick={async () => {
-                          await adminApi.toggleCoupon(cp.code, !cp.active);
-                          await loadAdminData();
-                        }}
-                        className={`rounded-full px-3 py-1 text-xs font-bold ${
-                          cp.active ? "bg-emerald-100 text-emerald-900" : "bg-gray-200 text-gray-700"
-                        }`}
-                      >
-                        {cp.active ? "সক্রিয়" : "বন্ধ"}
-                      </button>
-                      <button
-                        type="button"
-                        onClick={async () => {
-                          await adminApi.deleteCoupon(cp.code);
-                          await loadAdminData();
-                        }}
-                        className="text-red-600 hover:text-red-800"
-                      >
-                        <Trash2 className="h-4 w-4" />
-                      </button>
+                      {hasPerm("coupons:write") ? (
+                        <>
+                          <button
+                            type="button"
+                            onClick={async () => {
+                              await adminApi.toggleCoupon(cp.code, !cp.active);
+                              await loadAdminData();
+                            }}
+                            className={`rounded-full px-3 py-1 text-xs font-bold ${
+                              cp.active ? "bg-emerald-100 text-emerald-900" : "bg-gray-200 text-gray-700"
+                            }`}
+                          >
+                            {cp.active ? "সক্রিয়" : "বন্ধ"}
+                          </button>
+                          <button
+                            type="button"
+                            onClick={async () => {
+                              await adminApi.deleteCoupon(cp.code);
+                              await loadAdminData();
+                            }}
+                            className="text-red-600 hover:text-red-800"
+                          >
+                            <Trash2 className="h-4 w-4" />
+                          </button>
+                        </>
+                      ) : (
+                        <span
+                          className={`rounded-full px-3 py-1 text-xs font-bold ${
+                            cp.active ? "bg-emerald-100 text-emerald-900" : "bg-gray-200 text-gray-700"
+                          }`}
+                        >
+                          {cp.active ? "সক্রিয়" : "বন্ধ"}
+                        </span>
+                      )}
                     </div>
                   </div>
                 ))}
@@ -1085,15 +1207,113 @@ export function AdminPage() {
             </div>
           )}
 
-          {/* 6-9 MODULES */}
-          {activeTab === "cms" && <AdminCmsTab siteSettings={siteSettings} onSaved={refreshSiteData} />}
-          {activeTab === "media" && <AdminMediaTab />}
-          {activeTab === "inbox" && <AdminInboxReviewsTab />}
-          {activeTab === "backup" && <AdminBackupTab onRestored={async () => { await Promise.all([refreshSiteData(), loadAdminData()]); }} />}
+          {/* 6-10 MODULES */}
+          {activeTab === "cms" && hasPerm("settings:write") && (
+            <AdminCmsTab siteSettings={siteSettings} onSaved={refreshSiteData} />
+          )}
+          {activeTab === "media" && hasPerm("media:read") && <AdminMediaTab />}
+          {activeTab === "inbox" && hasPerm("inbox:read") && <AdminInboxReviewsTab />}
+          {activeTab === "backup" && hasPerm("backup:read") && (
+            <AdminBackupTab onRestored={async () => { await Promise.all([refreshSiteData(), loadAdminData()]); }} />
+          )}
+          {activeTab === "staff" && hasPerm("staff:manage") && currentUser && (
+            <AdminStaffTab currentUserId={currentUser.id} />
+          )}
         </main>
       </div>
 
       <InvoiceDialog />
+
+      {/* Change Password Modal (All Roles) */}
+      {passModalOpen && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4">
+          <form
+            onSubmit={handleChangePassword}
+            className="w-full max-w-md rounded-3xl border-2 border-[#19674D] bg-[#F3FAF7] p-6 shadow-2xl space-y-4"
+          >
+            <div className="flex items-center justify-between">
+              <div className="flex items-center gap-2">
+                <KeyRound className="h-5 w-5 text-[#0D3B2C]" />
+                <h2 className="font-display text-lg font-bold text-[#0D3326]">পাসওয়ার্ড পরিবর্তন</h2>
+              </div>
+              <button type="button" onClick={() => setPassModalOpen(false)}>
+                <X className="h-5 w-5" />
+              </button>
+            </div>
+            {currentUser && (
+              <p className="text-xs text-[#2A4D40]">
+                অ্যাকাউন্ট: <span className="font-bold text-[#0D3326]">@{currentUser.username}</span> ({ROLE_META[currentUser.role]?.label})
+              </p>
+            )}
+            <label className="block text-xs font-bold text-[#0D3326]">
+              বর্তমান পাসওয়ার্ড *
+              <div className="relative mt-1">
+                <input
+                  type={showCurrentPass ? "text" : "password"}
+                  required
+                  value={currentPass}
+                  onChange={(e) => setCurrentPass(e.target.value)}
+                  className="h-10 w-full rounded-xl border border-[#19674D]/55 bg-white pl-3 pr-9 text-sm"
+                />
+                <button
+                  type="button"
+                  onClick={() => setShowCurrentPass((v) => !v)}
+                  className="absolute right-2.5 top-1/2 -translate-y-1/2 text-[#2A4D40]"
+                >
+                  {showCurrentPass ? <EyeOff className="h-4 w-4" /> : <Eye className="h-4 w-4" />}
+                </button>
+              </div>
+            </label>
+            <label className="block text-xs font-bold text-[#0D3326]">
+              নতুন পাসওয়ার্ড (কমপক্ষে ৬ অক্ষর) *
+              <div className="relative mt-1">
+                <input
+                  type={showNewPass ? "text" : "password"}
+                  required
+                  minLength={6}
+                  value={newPass}
+                  onChange={(e) => setNewPass(e.target.value)}
+                  className="h-10 w-full rounded-xl border border-[#19674D]/55 bg-white pl-3 pr-9 text-sm"
+                />
+                <button
+                  type="button"
+                  onClick={() => setShowNewPass((v) => !v)}
+                  className="absolute right-2.5 top-1/2 -translate-y-1/2 text-[#2A4D40]"
+                >
+                  {showNewPass ? <EyeOff className="h-4 w-4" /> : <Eye className="h-4 w-4" />}
+                </button>
+              </div>
+            </label>
+            <label className="block text-xs font-bold text-[#0D3326]">
+              নতুন পাসওয়ার্ড নিশ্চিত করুন *
+              <input
+                type={showNewPass ? "text" : "password"}
+                required
+                minLength={6}
+                value={confirmPass}
+                onChange={(e) => setConfirmPass(e.target.value)}
+                className="mt-1 h-10 w-full rounded-xl border border-[#19674D]/55 bg-white px-3 text-sm"
+              />
+            </label>
+            <div className="flex justify-end gap-2 pt-2">
+              <button
+                type="button"
+                onClick={() => setPassModalOpen(false)}
+                className="rounded-full border border-[#19674D]/55 px-4 py-2 text-xs font-bold text-[#0D3326]"
+              >
+                বাতিল
+              </button>
+              <button
+                type="submit"
+                disabled={changingPass}
+                className="inline-flex items-center gap-1.5 rounded-full bg-[#0D3B2C] px-5 py-2 text-xs font-bold text-white hover:bg-[#175742] disabled:opacity-50"
+              >
+                <Check className="h-4 w-4" /> {changingPass ? "পরিবর্তন হচ্ছে..." : "পাসওয়ার্ড আপডেট"}
+              </button>
+            </div>
+          </form>
+        </div>
+      )}
 
       {/* Add/Edit Product Modal (Full Zero-Gap) */}
       {prodModalOpen && editingProduct && (

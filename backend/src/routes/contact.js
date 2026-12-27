@@ -1,16 +1,16 @@
 import { Router } from "express";
 import { db } from "../db/database.js";
-import { requireAdmin } from "../middleware/adminAuth.js";
+import { requirePermission } from "../middleware/adminAuth.js";
 import { isValidBdPhone, isValidEmail, normalizeBdPhone } from "../utils/validation.js";
 
 const router = Router();
 
-router.get("/", requireAdmin, (_req, res) => {
+router.get("/", requirePermission("inbox:read"), (_req, res) => {
   const rows = db.prepare("SELECT * FROM contact_messages ORDER BY id DESC").all();
   res.json(rows.map((r) => ({ ...r, is_read: Boolean(r.is_read) })));
 });
 
-router.patch("/:id", requireAdmin, (req, res) => {
+router.patch("/:id", requirePermission("inbox:write"), (req, res) => {
   const id = Number(req.params.id);
   const isRead = req.body?.is_read ? 1 : 0;
   const info = db.prepare("UPDATE contact_messages SET is_read = ? WHERE id = ?").run(isRead, id);
@@ -18,7 +18,7 @@ router.patch("/:id", requireAdmin, (req, res) => {
   res.json({ ok: true, id, is_read: Boolean(isRead) });
 });
 
-router.delete("/:id", requireAdmin, (req, res) => {
+router.delete("/:id", requirePermission("inbox:write"), (req, res) => {
   const id = Number(req.params.id);
   const info = db.prepare("DELETE FROM contact_messages WHERE id = ?").run(id);
   if (info.changes === 0) return res.status(404).json({ error: "Message not found" });

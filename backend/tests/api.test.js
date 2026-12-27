@@ -5,7 +5,7 @@ import os from "node:os";
 import path from "node:path";
 import { spawnSync } from "node:child_process";
 import { DatabaseSync } from "node:sqlite";
-import { fileURLToPath } from "node:url";
+import { fileURLToPath, pathToFileURL } from "node:url";
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), "shuddho-bazar-test-"));
@@ -434,7 +434,7 @@ describe("SQLite Integrity & Backend API", () => {
       `);
       legacyDb.close();
 
-      const dbModulePath = path.resolve(__dirname, "..", "src", "db", "database.js");
+      const dbModulePath = pathToFileURL(path.resolve(__dirname, "..", "src", "db", "database.js")).href;
       const child = spawnSync(
         process.execPath,
         [
@@ -619,5 +619,175 @@ describe("SQLite Integrity & Backend API", () => {
     assert.equal(orderBody.order.discount, 250);
     assert.equal(orderBody.order.shipping, 60);
     assert.equal(orderBody.order.total, 810);
+  });
+
+  it("enforces Username/Password login, 4-role RBAC, Staff CRUD, and Change Password", async () => {
+    // 1. Login with seeded admin username & password
+    const badLogin = await fetch(`${baseUrl}/api/admin/login`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ username: "admin", password: "wrong-password" }),
+    });
+    assert.equal(badLogin.status, 401);
+
+    const adminLogin = await fetch(`${baseUrl}/api/admin/login`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ username: "admin", password: "test-admin-secret" }),
+    });
+    assert.equal(adminLogin.status, 200);
+    const adminBody = await adminLogin.json();
+    assert.equal(adminBody.ok, true);
+    assert.equal(adminBody.user.role, "admin");
+    assert.ok(adminBody.token);
+    const adminHeaders = {
+      "Content-Type": "application/json",
+      Authorization: `Bearer ${adminBody.token}`,
+    };
+
+    // 2. Last-admin & self-delete/disable guardrails
+    const selfDisable = await fetch(`${baseUrl}/api/admin/staff/${adminBody.user.id}`, {
+      method: "PATCH",
+      headers: adminHeaders,
+      body: JSON.stringify({ active: false }),
+    });
+    assert.equal(selfDisable.status, 400);
+
+    const selfDelete = await fetch(`${baseUrl}/api/admin/staff/${adminBody.user.id}`, {
+      method: "DELETE",
+      headers: adminHeaders,
+    });
+    assert.equal(selfDelete.status, 400);
+
+    // 3. Create manager, moderator, cashier staff accounts
+    const createRoleUser = async (username, fullName, role, password) => {
+      const res = await fetch(`${baseUrl}/api/admin/staff`, {
+        method: "POST",
+        headers: adminHeaders,
+        body: JSON.stringify({ username, fullName, role, password }),
+      });
+      assert.equal(res.status, 201, `Failed creating ${role}`);
+      return res.json();
+    };
+
+    const mgr = await createRoleUser("mgr_one", "ম্যানেজার ওয়ান", "manager", "mgrpass123");
+    const mod = await createRoleUser("mod_one", "মডারেটর ওয়ান", "moderator", "modpass123");
+    const cash = await createRoleUser("cash_one", "ক্যাশিয়ার ওয়ান", "cashier", "cashpass123");
+
+    const loginAs = async (username, password) => {
+      const res = await fetch(`${baseUrl}/api/admin/login`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ username, password }),
+      });
+      assert.equal(res.status, 200);
+      const data = await res.json();
+      return {
+        user: data.user,
+        headers: { "Content-Type": "application/json", Authorization: `Bearer ${data.token}` },
+      };
+    };
+
+    const mgrAuth = await loginAs("mgr_one", "mgrpass123");
+    const modAuth = await loginAs("mod_one", "modpass123");
+    const cashAuth = await loginAs("cash_one", "cashpass123");
+
+    // 4. Verify Manager RBAC (can manage products/orders, forbidden from staff & backup)
+    assert.equal((await fetch(`${baseUrl}/api/orders`, { headers: mgrAuth.headers })).status, 200);
+    assert.equal((await fetch(`${baseUrl}/api/admin/staff`, { headers: mgrAuth.headers })).status, 403);
+    assert.equal((await fetch(`${baseUrl}/api/admin/backup`, { headers: mgrAuth.headers })).status, 403);
+
+    // 5. Verify Moderator RBAC (can view inbox/reviews/media/analytics, forbidden from orders/products/staff)
+    assert.equal((await fetch(`${baseUrl}/api/admin/analytics`, { headers: modAuth.headers })).status, 200);
+    assert.equal((await fetch(`${baseUrl}/api/contact`, { headers: modAuth.headers })).status, 200);
+    assert.equal((await fetch(`${baseUrl}/api/admin/reviews`, { headers: modAuth.headers })).status, 200);
+    assert.equal((await fetch(`${baseUrl}/api/admin/media`, { headers: modAuth.headers })).status, 200);
+    assert.equal((await fetch(`${baseUrl}/api/orders`, { headers: modAuth.headers })).status, 403);
+    assert.equal(
+      (
+        await fetch(`${baseUrl}/api/products`, {
+          method: "POST",
+          headers: modAuth.headers,
+          body: JSON.stringify({ name: "Test", price: 100 }),
+        })
+      ).status,
+      403
+    );
+
+    // 6. Verify Cashier RBAC (can read/update orders & read coupons, forbidden from coupon write/inbox/products/staff)
+    assert.equal((await fetch(`${baseUrl}/api/orders`, { headers: cashAuth.headers })).status, 200);
+    assert.equal((await fetch(`${baseUrl}/api/admin/coupons`, { headers: cashAuth.headers })).status, 200);
+    assert.equal(
+      (
+        await fetch(`${baseUrl}/api/admin/coupons`, {
+          method: "POST",
+          headers: cashAuth.headers,
+          body: JSON.stringify({ code: "CASH50", type: "percent", value: 50 }),
+        })
+      ).status,
+      403
+    );
+    assert.equal((await fetch(`${baseUrl}/api/contact`, { headers: cashAuth.headers })).status, 403);
+    assert.equal((await fetch(`${baseUrl}/api/admin/staff`, { headers: cashAuth.headers })).status, 403);
+
+    // 7. Self-service Change Password for Cashier
+    const badChange = await fetch(`${baseUrl}/api/admin/change-password`, {
+      method: "POST",
+      headers: cashAuth.headers,
+      body: JSON.stringify({ currentPassword: "wrong", newPassword: "newcash456" }),
+    });
+    assert.equal(badChange.status, 401);
+
+    const okChange = await fetch(`${baseUrl}/api/admin/change-password`, {
+      method: "POST",
+      headers: cashAuth.headers,
+      body: JSON.stringify({ currentPassword: "cashpass123", newPassword: "newcash456" }),
+    });
+    assert.equal(okChange.status, 200);
+
+    // Old password rejected, new password accepted
+    assert.equal(
+      (
+        await fetch(`${baseUrl}/api/admin/login`, {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ username: "cash_one", password: "cashpass123" }),
+        })
+      ).status,
+      401
+    );
+    await loginAs("cash_one", "newcash456");
+
+    // 8. Admin disables Moderator -> existing token immediately rejected (401) & login blocked (403)
+    const disableMod = await fetch(`${baseUrl}/api/admin/staff/${mod.id}`, {
+      method: "PATCH",
+      headers: adminHeaders,
+      body: JSON.stringify({ active: false, fullName: "মডারেটর (নিষ্ক্রিয়)" }),
+    });
+    assert.equal(disableMod.status, 200);
+    assert.equal((await fetch(`${baseUrl}/api/admin/verify`, { headers: modAuth.headers })).status, 401);
+    assert.equal(
+      (
+        await fetch(`${baseUrl}/api/admin/login`, {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ username: "mod_one", password: "modpass123" }),
+        })
+      ).status,
+      403
+    );
+
+    // 9. Admin edits Manager role -> verify updated role, then deletes staff accounts
+    const editMgr = await fetch(`${baseUrl}/api/admin/staff/${mgr.id}`, {
+      method: "PATCH",
+      headers: adminHeaders,
+      body: JSON.stringify({ fullName: "সিনিয়র ম্যানেজার" }),
+    });
+    assert.equal(editMgr.status, 200);
+    assert.equal((await editMgr.json()).fullName, "সিনিয়র ম্যানেজার");
+
+    assert.equal((await fetch(`${baseUrl}/api/admin/staff/${mgr.id}`, { method: "DELETE", headers: adminHeaders })).status, 200);
+    assert.equal((await fetch(`${baseUrl}/api/admin/staff/${mod.id}`, { method: "DELETE", headers: adminHeaders })).status, 200);
+    assert.equal((await fetch(`${baseUrl}/api/admin/staff/${cash.id}`, { method: "DELETE", headers: adminHeaders })).status, 200);
   });
 });

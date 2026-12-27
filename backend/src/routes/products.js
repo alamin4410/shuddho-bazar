@@ -1,6 +1,6 @@
 import { Router } from "express";
 import { db } from "../db/database.js";
-import { requireAdmin } from "../middleware/adminAuth.js";
+import { requirePermission } from "../middleware/adminAuth.js";
 
 const router = Router();
 
@@ -70,7 +70,7 @@ function makeSlug(name, id) {
   return clean || `product-${id}`;
 }
 
-router.post("/", requireAdmin, (req, res) => {
+router.post("/", requirePermission("products:write"), (req, res) => {
   const b = req.body || {};
   const name = String(b.name ?? "").trim();
   const price = Number(b.price);
@@ -143,7 +143,7 @@ router.post("/", requireAdmin, (req, res) => {
   }
 });
 
-router.put("/:id", requireAdmin, (req, res) => {
+router.put("/:id", requirePermission("products:write"), (req, res) => {
   const id = Number(req.params.id);
   if (!Number.isInteger(id) || id <= 0) return res.status(400).json({ error: "Invalid product ID" });
 
@@ -219,7 +219,7 @@ router.put("/:id", requireAdmin, (req, res) => {
   }
 });
 
-router.patch("/:id", requireAdmin, (req, res) => {
+router.patch("/:id", requirePermission("products:write"), (req, res) => {
   const id = Number(req.params.id);
   const existing = db.prepare("SELECT * FROM products WHERE id = ?").get(id);
   if (!existing) return res.status(404).json({ error: "Product not found" });
@@ -239,7 +239,7 @@ router.patch("/:id", requireAdmin, (req, res) => {
   res.json(formatProduct(row, variantsStmt, imagesStmt, reviewsStmt));
 });
 
-router.delete("/:id", requireAdmin, (req, res) => {
+router.delete("/:id", requirePermission("products:write"), (req, res) => {
   const id = Number(req.params.id);
   if (!Number.isInteger(id) || id <= 0) return res.status(400).json({ error: "Invalid product ID" });
   const existing = db.prepare("SELECT id FROM products WHERE id = ?").get(id);
@@ -294,7 +294,7 @@ router.post("/:id/reviews", (req, res) => {
   });
 });
 
-router.delete("/:id/reviews/:reviewId", requireAdmin, (req, res) => {
+router.delete("/:id/reviews/:reviewId", requirePermission("reviews:write"), (req, res) => {
   const id = Number(req.params.id);
   const reviewId = Number(req.params.reviewId);
   db.prepare("DELETE FROM reviews WHERE id = ? AND product_id = ?").run(reviewId, id);

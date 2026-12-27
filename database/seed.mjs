@@ -2,6 +2,7 @@ import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { DatabaseSync } from "node:sqlite";
+import { hashPassword } from "../backend/src/utils/rbac.js";
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const dbPath = path.join(__dirname, "shuddho_bazar.db");
@@ -162,6 +163,17 @@ try {
   `);
   insertOrderItem.run("ORD-1042", 1058, "পাবনা ডেইরি বিশুদ্ধ ঘি", "৫০০ গ্রাম", 1, 560, "/images/hd/ghee-hd-1.jpg");
   insertOrderItem.run("ORD-1042", 1271, "প্রিমিয়াম চা - 1KG", "১ কেজি", 2, 500, "/images/hd/tea-jar-1.jpg");
+
+  const initialAdminPw =
+    process.env.ADMIN_INITIAL_PASSWORD ||
+    process.env.ADMIN_PASSWORD ||
+    process.env.ADMIN_API_KEY ||
+    "shuddho-admin-dev";
+  const { salt: adminSalt, hash: adminHash } = hashPassword(initialAdminPw);
+  db.prepare(`
+    INSERT OR IGNORE INTO admin_users (username, full_name, role, password_hash, password_salt, active)
+    VALUES (?, ?, 'admin', ?, ?, 1)
+  `).run("admin", "সুপার অ্যাডমিন", adminHash, adminSalt);
 
   db.exec("COMMIT");
   console.log(`Seeded ${products.length} products, 2 coupons, and sample order ORD-1042 into ${dbPath}`);

@@ -6,11 +6,152 @@ interface Env {
   ADMIN_TOKEN_SECRET?: string;
 }
 
+type AdminRole = "admin" | "manager" | "moderator" | "cashier";
+
+interface AdminUser {
+  id: number;
+  username: string;
+  fullName: string;
+  role: AdminRole;
+  isSystemKey: boolean;
+  permissions: string[];
+}
+
+const VALID_ROLES: AdminRole[] = ["admin", "manager", "moderator", "cashier"];
+
+const ROLE_PERMISSIONS: Record<AdminRole, string[]> = {
+  admin: [
+    "analytics:read",
+    "products:write",
+    "categories:write",
+    "orders:read",
+    "orders:write",
+    "coupons:read",
+    "coupons:write",
+    "settings:write",
+    "media:read",
+    "media:write",
+    "inbox:read",
+    "inbox:write",
+    "reviews:read",
+    "reviews:write",
+    "backup:read",
+    "backup:write",
+    "staff:manage",
+  ],
+  manager: [
+    "analytics:read",
+    "products:write",
+    "categories:write",
+    "orders:read",
+    "orders:write",
+    "coupons:read",
+    "coupons:write",
+    "settings:write",
+    "media:read",
+    "media:write",
+    "inbox:read",
+    "inbox:write",
+    "reviews:read",
+    "reviews:write",
+  ],
+  moderator: [
+    "analytics:read",
+    "media:read",
+    "media:write",
+    "inbox:read",
+    "inbox:write",
+    "reviews:read",
+    "reviews:write",
+  ],
+  cashier: [
+    "analytics:read",
+    "orders:read",
+    "orders:write",
+    "coupons:read",
+  ],
+};
+
+const PBKDF2_ITERATIONS = 100_000;
+
 function json(data: unknown, status = 200) {
   return new Response(JSON.stringify(data), {
     status,
     headers: { "Content-Type": "application/json; charset=utf-8" },
   });
+}
+
+function getPermissionsForRole(role: string): string[] {
+  return ROLE_PERMISSIONS[role as AdminRole] ? [...ROLE_PERMISSIONS[role as AdminRole]] : [];
+}
+
+function hasPermission(user: AdminUser | null, permission: string): boolean {
+  if (!user) return false;
+  return user.permissions.includes(permission);
+}
+
+function normalizeUsername(raw: unknown): string {
+  return String(raw ?? "").trim().toLowerCase();
+}
+
+function isValidUsername(raw: unknown): boolean {
+  return /^[a-z0-9_.-]{3,32}$/.test(normalizeUsername(raw));
+}
+
+function bytesToBase64Url(bytes: Uint8Array): string {
+  let bin = "";
+  for (let i = 0; i < bytes.length; i++) bin += String.fromCharCode(bytes[i]);
+  return btoa(bin).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");
+}
+
+function base64UrlToBytes(b64u: string): Uint8Array {
+  const b64 = b64u.replace(/-/g, "+").replace(/_/g, "/");
+  const pad = b64.length % 4 === 0 ? "" : "=".repeat(4 - (b64.length % 4));
+  const bin = atob(b64 + pad);
+  const out = new Uint8Array(bin.length);
+  for (let i = 0; i < bin.length; i++) out[i] = bin.charCodeAt(i);
+  return out;
+}
+
+function timingSafeEqualStr(a: string, b: string): boolean {
+  if (a.length !== b.length) return false;
+  let diff = 0;
+  for (let i = 0; i < a.length; i++) {
+    diff |= a.charCodeAt(i) ^ b.charCodeAt(i);
+  }
+  return diff === 0;
+}
+
+async function hashPassword(password: string, existingSalt?: string): Promise<{ salt: string; hash: string }> {
+  const saltBytes = existingSalt
+    ? base64UrlToBytes(existingSalt)
+    : crypto.getRandomValues(new Uint8Array(16));
+  const keyMaterial = await crypto.subtle.importKey(
+    "raw",
+    new TextEncoder().encode(String(password)),
+    "PBKDF2",
+    false,
+    ["deriveBits"],
+  );
+  const bits = await crypto.subtle.deriveBits(
+    { name: "PBKDF2", hash: "SHA-256", salt: saltBytes, iterations: PBKDF2_ITERATIONS },
+    keyMaterial,
+    256,
+  );
+  return {
+    salt: bytesToBase64Url(saltBytes),
+    hash: bytesToBase64Url(new Uint8Array(bits)),
+  };
+}
+
+async function verifyPassword(password: string, salt: string, expectedHash: string): Promise<boolean> {
+  if (!password || !salt || !expectedHash) return false;
+  try {
+    const { hash } = await hashPassword(password, salt);
+    return timingSafeEqualStr(hash, expectedHash);
+  } catch {
+    return false;
+  }
 }
 
 function normalizeBdPhone(raw: unknown): string {
@@ -33,10 +174,6 @@ function getAdminKey(env: Env): string {
   return env.ADMIN_API_KEY || "shuddho-admin-dev";
 }
 
-function getAdminPassword(env: Env): string {
-  return env.ADMIN_PASSWORD || getAdminKey(env);
-}
-
 async function hmacSign(secret: string, data: string): Promise<string> {
   const enc = new TextEncoder();
   const key = await crypto.subtle.importKey(
@@ -47,39 +184,95 @@ async function hmacSign(secret: string, data: string): Promise<string> {
     ["sign"],
   );
   const sig = await crypto.subtle.sign("HMAC", key, enc.encode(data));
-  return btoa(String.fromCharCode(...new Uint8Array(sig)))
-    .replace(/\+/g, "-")
-    .replace(/\//g, "_")
-    .replace(/=+$/, "");
+  return bytesToBase64Url(new Uint8Array(sig));
 }
 
-async function issueToken(env: Env): Promise<{ token: string; expiresAt: number }> {
+async function issueToken(
+  env: Env,
+  user: { id: number; username: string; role: string },
+): Promise<{ token: string; expiresAt: number }> {
   const expiresAt = Date.now() + 24 * 60 * 60 * 1000;
-  const encoded = btoa(JSON.stringify({ role: "admin", exp: expiresAt }))
-    .replace(/\+/g, "-")
-    .replace(/\//g, "_")
-    .replace(/=+$/, "");
+  const payloadBytes = new TextEncoder().encode(
+    JSON.stringify({ sub: user.id, username: user.username, role: user.role, exp: expiresAt }),
+  );
+  const encoded = bytesToBase64Url(payloadBytes);
   const sig = await hmacSign(env.ADMIN_TOKEN_SECRET || getAdminKey(env), encoded);
   return { token: `${encoded}.${sig}`, expiresAt };
 }
 
-async function isAdmin(req: Request, env: Env): Promise<boolean> {
+async function resolveAdminUser(req: Request, env: Env): Promise<AdminUser | null> {
   const keyHeader = req.headers.get("X-Admin-Key");
-  if (keyHeader && keyHeader === getAdminKey(env)) return true;
+  if (keyHeader && keyHeader === getAdminKey(env)) {
+    return {
+      id: 0,
+      username: "system",
+      fullName: "System Admin",
+      role: "admin",
+      isSystemKey: true,
+      permissions: getPermissionsForRole("admin"),
+    };
+  }
+
   const auth = req.headers.get("Authorization") || "";
-  if (!auth.startsWith("Bearer ")) return false;
+  if (!auth.startsWith("Bearer ")) return null;
   const parts = auth.slice(7).trim().split(".");
-  if (parts.length !== 2) return false;
+  if (parts.length !== 2) return null;
   const [encoded, sig] = parts;
   const expected = await hmacSign(env.ADMIN_TOKEN_SECRET || getAdminKey(env), encoded);
-  if (sig !== expected) return false;
+  if (!timingSafeEqualStr(sig, expected)) return null;
+
   try {
-    const pad = encoded.replace(/-/g, "+").replace(/_/g, "/");
-    const payload = JSON.parse(atob(pad));
-    return payload?.role === "admin" && Number(payload?.exp) > Date.now();
+    const jsonText = new TextDecoder().decode(base64UrlToBytes(encoded));
+    const payload = JSON.parse(jsonText);
+    if (!payload || Number(payload.exp) <= Date.now() || !Number.isInteger(Number(payload.sub))) {
+      return null;
+    }
+    const row = await env.DB.prepare(
+      "SELECT id, username, full_name, role, active FROM admin_users WHERE id = ?",
+    )
+      .bind(Number(payload.sub))
+      .first<any>();
+    if (!row || row.active !== 1 || !VALID_ROLES.includes(row.role)) return null;
+
+    return {
+      id: row.id,
+      username: row.username,
+      fullName: row.full_name,
+      role: row.role as AdminRole,
+      isSystemKey: false,
+      permissions: getPermissionsForRole(row.role),
+    };
   } catch {
-    return false;
+    return null;
   }
+}
+
+async function requirePerm(
+  req: Request,
+  env: Env,
+  permission?: string,
+): Promise<{ user: AdminUser; error?: undefined } | { user?: undefined; error: Response }> {
+  const user = await resolveAdminUser(req, env);
+  if (!user) {
+    return { error: json({ error: "অ্যাডমিন অনুমোদন প্রয়োজন (Unauthorized)" }, 401) };
+  }
+  if (permission && !hasPermission(user, permission)) {
+    return { error: json({ error: "আপনার এই কাজের অনুমতি নেই (Forbidden)" }, 403) };
+  }
+  return { user };
+}
+
+function formatStaffRow(row: any) {
+  return {
+    id: row.id,
+    username: row.username,
+    fullName: row.full_name,
+    role: row.role,
+    active: Boolean(row.active),
+    lastLoginAt: row.last_login_at || null,
+    createdAt: row.created_at,
+    updatedAt: row.updated_at,
+  };
 }
 
 const DEFAULT_SETTINGS = {
@@ -208,7 +401,7 @@ export default {
         return json({ status: "ok", brand: "শুদ্ধ বাজার", products: row?.productCount || 0 });
       }
 
-      // Coupons validate
+      // Coupons validate (public)
       if (pathname === "/api/coupons/validate" && method === "POST") {
         const body: any = await request.json().catch(() => ({}));
         const code = String(body?.code || "").trim().toUpperCase();
@@ -218,7 +411,7 @@ export default {
         return json({ ok: true, coupon });
       }
 
-      // Products list
+      // Products list (public)
       if (pathname === "/api/products" && method === "GET") {
         const category = url.searchParams.get("category");
         const q = (url.searchParams.get("q") || "").trim().toLowerCase();
@@ -246,9 +439,10 @@ export default {
         return json({ count: products.length, products });
       }
 
-      // Create product
+      // Create product (products:write -> admin, manager)
       if (pathname === "/api/products" && method === "POST") {
-        if (!(await isAdmin(request, env))) return json({ error: "Unauthorized" }, 401);
+        const auth = await requirePerm(request, env, "products:write");
+        if (auth.error) return auth.error;
         const b: any = await request.json().catch(() => ({}));
         const name = String(b.name ?? "").trim();
         const price = Math.round(Number(b.price));
@@ -307,11 +501,16 @@ export default {
         return json({ ok: true }, 201);
       }
 
-      // Product review DELETE (admin)
+      // Product review DELETE (reviews:write -> admin, manager, moderator)
       const revDelMatch = pathname.match(/^\/api\/products\/(\d+)\/reviews\/(\d+)$/);
       if (revDelMatch && method === "DELETE") {
-        if (!(await isAdmin(request, env))) return json({ error: "Unauthorized" }, 401);
-        await db.prepare("DELETE FROM reviews WHERE id = ? AND product_id = ?").bind(Number(revDelMatch[2]), Number(revDelMatch[1])).run();
+        const auth = await requirePerm(request, env, "reviews:write");
+        if (auth.error) return auth.error;
+        const pid = Number(revDelMatch[1]);
+        const rid = Number(revDelMatch[2]);
+        await db.prepare("DELETE FROM reviews WHERE id = ? AND product_id = ?").bind(rid, pid).run();
+        const stats = await db.prepare("SELECT COUNT(*) AS cnt, COALESCE(AVG(rating), 4.8) AS avg FROM reviews WHERE product_id = ?").bind(pid).first<{ cnt: number; avg: number }>();
+        await db.prepare("UPDATE products SET review_count = ?, rating = ? WHERE id = ?").bind(stats?.cnt || 0, Number((stats?.avg || 4.8).toFixed(1)), pid).run();
         return json({ ok: true });
       }
 
@@ -329,6 +528,8 @@ export default {
             ...r,
             on_sale: Boolean(r.on_sale),
             in_stock: Boolean(r.in_stock),
+            is_bestseller: Boolean(r.is_bestseller),
+            is_hero: Boolean(r.is_hero),
             categories: [r.category_name],
             category_slugs: [r.category_slug],
             variants: variants || [],
@@ -336,7 +537,9 @@ export default {
             reviews: (reviews || []).map((rv) => ({ ...rv, verified: Boolean(rv.verified) })),
           });
         }
-        if (!(await isAdmin(request, env))) return json({ error: "Unauthorized" }, 401);
+
+        const auth = await requirePerm(request, env, "products:write");
+        if (auth.error) return auth.error;
         const existing = await db.prepare("SELECT * FROM products WHERE id = ?").bind(pid).first<any>();
         if (!existing) return json({ error: "Product not found" }, 404);
 
@@ -394,7 +597,8 @@ export default {
 
       // Orders
       if (pathname === "/api/orders" && method === "GET") {
-        if (!(await isAdmin(request, env))) return json({ error: "Unauthorized" }, 401);
+        const auth = await requirePerm(request, env, "orders:read");
+        if (auth.error) return auth.error;
         const { results: orders } = await db.prepare("SELECT * FROM orders ORDER BY created_at DESC, id DESC").all<any>();
         const { results: items } = await db.prepare("SELECT * FROM order_items").all<any>();
         return json((orders || []).map((o) => formatOrder(o, (items || []).filter((it) => it.order_id === o.id))));
@@ -468,8 +672,23 @@ export default {
       }
 
       const ordMatch = pathname.match(/^\/api\/orders\/([^/]+)$/);
+      if (ordMatch && method === "GET") {
+        const staffUser = await resolveAdminUser(request, env);
+        const canReadOrders = hasPermission(staffUser, "orders:read");
+        const queryPhone = url.searchParams.get("phone") || "";
+        if (!canReadOrders && !queryPhone.trim()) return json({ error: "Phone verification required" }, 401);
+        const order = await db.prepare("SELECT * FROM orders WHERE UPPER(id) = UPPER(?)").bind(ordMatch[1]).first<any>();
+        if (!order) return json({ error: "Order not found" }, 404);
+        if (!canReadOrders && normalizeBdPhone(queryPhone) !== normalizeBdPhone(order.customer_phone)) {
+          return json({ error: "Phone number does not match this order" }, 403);
+        }
+        const { results: items } = await db.prepare("SELECT * FROM order_items WHERE order_id = ?").bind(order.id).all();
+        return json(formatOrder(order, items || []));
+      }
+
       if (ordMatch && method === "PATCH") {
-        if (!(await isAdmin(request, env))) return json({ error: "Unauthorized" }, 401);
+        const auth = await requirePerm(request, env, "orders:write");
+        if (auth.error) return auth.error;
         const order = await db.prepare("SELECT * FROM orders WHERE UPPER(id) = UPPER(?)").bind(ordMatch[1]).first<any>();
         if (!order) return json({ error: "Order not found" }, 404);
         const b: any = await request.json().catch(() => ({}));
@@ -488,9 +707,10 @@ export default {
       if (cancelMatch && method === "PATCH") {
         const order = await db.prepare("SELECT * FROM orders WHERE UPPER(id) = UPPER(?)").bind(cancelMatch[1]).first<any>();
         if (!order) return json({ error: "Order not found" }, 404);
-        const adminOk = await isAdmin(request, env);
+        const staffUser = await resolveAdminUser(request, env);
+        const canWriteOrders = hasPermission(staffUser, "orders:write");
         const b: any = await request.json().catch(() => ({}));
-        if (!adminOk && normalizeBdPhone(b.phone || url.searchParams.get("phone")) !== normalizeBdPhone(order.customer_phone)) {
+        if (!canWriteOrders && normalizeBdPhone(b.phone || url.searchParams.get("phone")) !== normalizeBdPhone(order.customer_phone)) {
           return json({ error: "Phone verification failed" }, 403);
         }
         if (order.status !== "প্রক্রিয়াধীন") return json({ error: "শুধুমাত্র প্রক্রিয়াধীন অর্ডার বাতিল করা যাবে" }, 409);
@@ -507,13 +727,15 @@ export default {
         return json({ ok: true, id: res.meta.last_row_id }, 201);
       }
       if (pathname === "/api/contact" && method === "GET") {
-        if (!(await isAdmin(request, env))) return json({ error: "Unauthorized" }, 401);
+        const auth = await requirePerm(request, env, "inbox:read");
+        if (auth.error) return auth.error;
         const { results } = await db.prepare("SELECT * FROM contact_messages ORDER BY id DESC").all<any>();
         return json((results || []).map((r) => ({ ...r, is_read: Boolean(r.is_read) })));
       }
       const contactMatch = pathname.match(/^\/api\/contact\/(\d+)$/);
       if (contactMatch) {
-        if (!(await isAdmin(request, env))) return json({ error: "Unauthorized" }, 401);
+        const auth = await requirePerm(request, env, "inbox:write");
+        if (auth.error) return auth.error;
         const cid = Number(contactMatch[1]);
         if (method === "PATCH") {
           const b: any = await request.json().catch(() => ({}));
@@ -526,24 +748,191 @@ export default {
         }
       }
 
-      // Admin Auth & Routes
+      // Admin Auth: Username/Password Login, Verify, Change Password
       if (pathname === "/api/admin/login" && method === "POST") {
         const b: any = await request.json().catch(() => ({}));
-        if (!b.password || String(b.password).trim() !== getAdminPassword(env)) {
-          return json({ error: "ভুল অ্যাডমিন পাসওয়ার্ড।" }, 401);
+        const username = normalizeUsername(b.username);
+        const password = String(b.password ?? "");
+        if (!username || !password) {
+          return json({ error: "ইউজারনেম এবং পাসওয়ার্ড উভয়ই লিখুন।" }, 400);
         }
-        return json({ ok: true, ...(await issueToken(env)) });
+
+        const user = await db.prepare("SELECT * FROM admin_users WHERE username = ?").bind(username).first<any>();
+        if (!user || !(await verifyPassword(password, user.password_salt, user.password_hash))) {
+          return json({ error: "ভুল ইউজারনেম বা পাসওয়ার্ড।" }, 401);
+        }
+        if (user.active !== 1) {
+          return json({ error: "আপনার অ্যাকাউন্টটি নিষ্ক্রিয় করা হয়েছে। সুপার অ্যাডমিনের সাথে যোগাযোগ করুন।" }, 403);
+        }
+
+        await db.prepare("UPDATE admin_users SET last_login_at = datetime('now') WHERE id = ?").bind(user.id).run();
+        const issued = await issueToken(env, user);
+        return json({
+          ok: true,
+          ...issued,
+          user: {
+            id: user.id,
+            username: user.username,
+            fullName: user.full_name,
+            role: user.role,
+            permissions: getPermissionsForRole(user.role),
+          },
+        });
       }
+
       if (pathname === "/api/admin/verify" && method === "GET") {
-        if (!(await isAdmin(request, env))) return json({ error: "Unauthorized" }, 401);
-        return json({ ok: true });
+        const auth = await requirePerm(request, env);
+        if (auth.error) return auth.error;
+        return json({ ok: true, user: auth.user });
       }
+
+      if (pathname === "/api/admin/change-password" && method === "POST") {
+        const auth = await requirePerm(request, env);
+        if (auth.error) return auth.error;
+        if (auth.user.isSystemKey) {
+          return json({ error: "সিস্টেম কী দিয়ে পাসওয়ার্ড পরিবর্তন করা যাবে না।" }, 400);
+        }
+        const b: any = await request.json().catch(() => ({}));
+        const currentPassword = String(b.currentPassword ?? "");
+        const newPassword = String(b.newPassword ?? "");
+        if (!currentPassword || !newPassword) {
+          return json({ error: "বর্তমান এবং নতুন পাসওয়ার্ড লিখুন।" }, 400);
+        }
+        if (newPassword.length < 6 || newPassword.length > 128) {
+          return json({ error: "নতুন পাসওয়ার্ড কমপক্ষে ৬ অক্ষরের হতে হবে।" }, 400);
+        }
+        const row = await db.prepare("SELECT id, password_hash, password_salt FROM admin_users WHERE id = ?")
+          .bind(auth.user.id).first<any>();
+        if (!row || !(await verifyPassword(currentPassword, row.password_salt, row.password_hash))) {
+          return json({ error: "বর্তমান পাসওয়ার্ড সঠিক নয়।" }, 401);
+        }
+        const { salt, hash } = await hashPassword(newPassword);
+        await db.prepare("UPDATE admin_users SET password_hash = ?, password_salt = ?, updated_at = datetime('now') WHERE id = ?")
+          .bind(hash, salt, row.id).run();
+        return json({ ok: true, message: "পাসওয়ার্ড সফলভাবে পরিবর্তন হয়েছে!" });
+      }
+
+      // Staff Management (admin only -> staff:manage)
+      if (pathname === "/api/admin/staff" && method === "GET") {
+        const auth = await requirePerm(request, env, "staff:manage");
+        if (auth.error) return auth.error;
+        const { results } = await db.prepare(
+          "SELECT id, username, full_name, role, active, last_login_at, created_at, updated_at FROM admin_users ORDER BY id ASC",
+        ).all<any>();
+        return json((results || []).map(formatStaffRow));
+      }
+
+      if (pathname === "/api/admin/staff" && method === "POST") {
+        const auth = await requirePerm(request, env, "staff:manage");
+        if (auth.error) return auth.error;
+        const b: any = await request.json().catch(() => ({}));
+        const username = normalizeUsername(b.username);
+        const fullName = String(b.fullName ?? b.full_name ?? "").trim();
+        const role = String(b.role ?? "").trim();
+        const password = String(b.password ?? "");
+        const active = b.active === false ? 0 : 1;
+
+        if (!isValidUsername(username)) {
+          return json({ error: "ইউজারনেম ৩–৩২ অক্ষরের ইংরেজি অক্ষর, সংখ্যা বা _ . - হতে হবে।" }, 400);
+        }
+        if (!fullName || fullName.length > 80) {
+          return json({ error: "সঠিক পূর্ণ নাম লিখুন (সর্বোচ্চ ৮০ অক্ষর)।" }, 400);
+        }
+        if (!VALID_ROLES.includes(role as AdminRole)) {
+          return json({ error: "সঠিক রোল নির্বাচন করুন (admin, manager, moderator, cashier)।" }, 400);
+        }
+        if (password.length < 6 || password.length > 128) {
+          return json({ error: "পাসওয়ার্ড কমপক্ষে ৬ অক্ষরের হতে হবে।" }, 400);
+        }
+
+        const existing = await db.prepare("SELECT id FROM admin_users WHERE username = ?").bind(username).first();
+        if (existing) {
+          return json({ error: "এই ইউজারনেমটি আগে থেকেই ব্যবহৃত হচ্ছে।" }, 409);
+        }
+
+        const { salt, hash } = await hashPassword(password);
+        const res = await db.prepare(
+          "INSERT INTO admin_users (username, full_name, role, password_hash, password_salt, active) VALUES (?, ?, ?, ?, ?, ?)",
+        ).bind(username, fullName, role, hash, salt, active).run();
+        const created = await db.prepare(
+          "SELECT id, username, full_name, role, active, last_login_at, created_at, updated_at FROM admin_users WHERE id = ?",
+        ).bind(res.meta.last_row_id).first();
+        return json(formatStaffRow(created), 201);
+      }
+
+      const staffMatch = pathname.match(/^\/api\/admin\/staff\/(\d+)$/);
+      if (staffMatch) {
+        const auth = await requirePerm(request, env, "staff:manage");
+        if (auth.error) return auth.error;
+        const targetId = Number(staffMatch[1]);
+        const existing = await db.prepare("SELECT * FROM admin_users WHERE id = ?").bind(targetId).first<any>();
+        if (!existing) return json({ error: "স্টাফ অ্যাকাউন্ট পাওয়া যায়নি।" }, 404);
+
+        if (method === "PATCH") {
+          const b: any = await request.json().catch(() => ({}));
+          const nextFullName =
+            b.fullName !== undefined || b.full_name !== undefined
+              ? String(b.fullName ?? b.full_name ?? "").trim()
+              : existing.full_name;
+          const nextRole = b.role !== undefined ? String(b.role).trim() : existing.role;
+          const nextActive = b.active !== undefined ? (b.active ? 1 : 0) : existing.active;
+          const nextPassword = b.password !== undefined ? String(b.password) : "";
+
+          if (!nextFullName || nextFullName.length > 80) return json({ error: "সঠিক পূর্ণ নাম লিখুন।" }, 400);
+          if (!VALID_ROLES.includes(nextRole as AdminRole)) return json({ error: "অবৈধ রোল।" }, 400);
+          if (nextPassword && (nextPassword.length < 6 || nextPassword.length > 128)) {
+            return json({ error: "নতুন পাসওয়ার্ড কমপক্ষে ৬ অক্ষরের হতে হবে।" }, 400);
+          }
+          if (auth.user.id === targetId && nextActive === 0) {
+            return json({ error: "নিজের অ্যাকাউন্ট নিষ্ক্রিয় করা যাবে না।" }, 400);
+          }
+          if (auth.user.id === targetId && nextRole !== "admin") {
+            return json({ error: "নিজের অ্যাডমিন রোল পরিবর্তন করা যাবে না।" }, 400);
+          }
+          if (existing.role === "admin" && existing.active === 1 && (nextRole !== "admin" || nextActive === 0)) {
+            const cnt = await db.prepare("SELECT COUNT(*) AS c FROM admin_users WHERE role = 'admin' AND active = 1").first<{ c: number }>();
+            if ((cnt?.c || 0) <= 1) {
+              return json({ error: "সিস্টেমে অন্তত একজন সক্রিয় Admin থাকা আবশ্যক।" }, 409);
+            }
+          }
+
+          if (nextPassword) {
+            const { salt, hash } = await hashPassword(nextPassword);
+            await db.prepare(
+              "UPDATE admin_users SET full_name = ?, role = ?, active = ?, password_hash = ?, password_salt = ?, updated_at = datetime('now') WHERE id = ?",
+            ).bind(nextFullName, nextRole, nextActive, hash, salt, targetId).run();
+          } else {
+            await db.prepare(
+              "UPDATE admin_users SET full_name = ?, role = ?, active = ?, updated_at = datetime('now') WHERE id = ?",
+            ).bind(nextFullName, nextRole, nextActive, targetId).run();
+          }
+          const updated = await db.prepare(
+            "SELECT id, username, full_name, role, active, last_login_at, created_at, updated_at FROM admin_users WHERE id = ?",
+          ).bind(targetId).first();
+          return json(formatStaffRow(updated));
+        }
+
+        if (method === "DELETE") {
+          if (auth.user.id === targetId) return json({ error: "নিজের অ্যাকাউন্ট রিমুভ করা যাবে না।" }, 400);
+          if (existing.role === "admin" && existing.active === 1) {
+            const cnt = await db.prepare("SELECT COUNT(*) AS c FROM admin_users WHERE role = 'admin' AND active = 1").first<{ c: number }>();
+            if ((cnt?.c || 0) <= 1) {
+              return json({ error: "সর্বশেষ সক্রিয় Admin অ্যাকাউন্ট রিমুভ করা যাবে না।" }, 409);
+            }
+          }
+          await db.prepare("DELETE FROM admin_users WHERE id = ?").bind(targetId).run();
+          return json({ ok: true, id: targetId });
+        }
+      }
+
+      // Categories
       if (pathname === "/api/admin/categories" && method === "GET") {
         const { results } = await db.prepare("SELECT * FROM categories ORDER BY sort_order ASC, name ASC").all<any>();
         return json((results || []).map((c) => ({ ...c, active: Boolean(c.active) })));
       }
       if (pathname === "/api/admin/categories" && method === "POST") {
-        if (!(await isAdmin(request, env))) return json({ error: "Unauthorized" }, 401);
+        const auth = await requirePerm(request, env, "categories:write");
+        if (auth.error) return auth.error;
         const b: any = await request.json().catch(() => ({}));
         const slug = String(b.slug || "").trim().toLowerCase().replace(/[^a-z0-9-_]/g, "");
         const name = String(b.name || "").trim();
@@ -554,7 +943,8 @@ export default {
       }
       const catMatch = pathname.match(/^\/api\/admin\/categories\/([^/]+)$/);
       if (catMatch) {
-        if (!(await isAdmin(request, env))) return json({ error: "Unauthorized" }, 401);
+        const auth = await requirePerm(request, env, "categories:write");
+        if (auth.error) return auth.error;
         const slug = catMatch[1];
         if (method === "DELETE") {
           await db.prepare("DELETE FROM categories WHERE slug = ?").bind(slug).run();
@@ -570,12 +960,14 @@ export default {
         }
       }
 
+      // Settings (GET public, PUT admin/manager)
       if (pathname === "/api/admin/settings" && method === "GET") {
         return json(await getSettings(db));
       }
       const setMatch = pathname.match(/^\/api\/admin\/settings\/([^/]+)$/);
       if (setMatch && method === "PUT") {
-        if (!(await isAdmin(request, env))) return json({ error: "Unauthorized" }, 401);
+        const auth = await requirePerm(request, env, "settings:write");
+        if (auth.error) return auth.error;
         const b: any = await request.json().catch(() => ({}));
         const val = b?.value ?? b;
         await db.prepare("INSERT INTO site_settings (key, value_json, updated_at) VALUES (?, ?, datetime('now')) ON CONFLICT(key) DO UPDATE SET value_json=excluded.value_json, updated_at=datetime('now')")
@@ -584,7 +976,8 @@ export default {
       }
 
       if (pathname === "/api/admin/analytics" && method === "GET") {
-        if (!(await isAdmin(request, env))) return json({ error: "Unauthorized" }, 401);
+        const auth = await requirePerm(request, env, "analytics:read");
+        if (auth.error) return auth.error;
         const oStats = await db.prepare("SELECT COUNT(*) AS totalOrders, COALESCE(SUM(CASE WHEN status!='বাতিল' THEN total ELSE 0 END),0) AS totalRevenue, COALESCE(SUM(CASE WHEN status='প্রক্রিয়াধীন' THEN 1 ELSE 0 END),0) AS pendingOrders, COALESCE(SUM(CASE WHEN status='পাঠানো হয়েছে' THEN 1 ELSE 0 END),0) AS shippedOrders, COALESCE(SUM(CASE WHEN status='ডেলিভারি সম্পন্ন' THEN 1 ELSE 0 END),0) AS deliveredOrders, COALESCE(SUM(CASE WHEN status='বাতিল' THEN 1 ELSE 0 END),0) AS cancelledOrders FROM orders").first();
         const pStats = await db.prepare("SELECT COUNT(*) AS totalProducts, COALESCE(SUM(CASE WHEN in_stock=0 THEN 1 ELSE 0 END),0) AS outOfStockCount FROM products").first();
         const unread = await db.prepare("SELECT COUNT(*) AS c FROM contact_messages WHERE is_read=0").first<{ c: number }>();
@@ -594,12 +987,14 @@ export default {
       }
 
       if (pathname === "/api/admin/coupons" && method === "GET") {
-        if (!(await isAdmin(request, env))) return json({ error: "Unauthorized" }, 401);
+        const auth = await requirePerm(request, env, "coupons:read");
+        if (auth.error) return auth.error;
         const { results } = await db.prepare("SELECT * FROM coupons ORDER BY code ASC").all<any>();
         return json((results || []).map((c) => ({ ...c, active: Boolean(c.active) })));
       }
       if (pathname === "/api/admin/coupons" && method === "POST") {
-        if (!(await isAdmin(request, env))) return json({ error: "Unauthorized" }, 401);
+        const auth = await requirePerm(request, env, "coupons:write");
+        if (auth.error) return auth.error;
         const b: any = await request.json().catch(() => ({}));
         const code = String(b.code || "").trim().toUpperCase();
         const type = b.type === "free_shipping" ? "free_shipping" : "percent";
@@ -610,7 +1005,8 @@ export default {
       }
       const cpMatch = pathname.match(/^\/api\/admin\/coupons\/([^/]+)$/);
       if (cpMatch) {
-        if (!(await isAdmin(request, env))) return json({ error: "Unauthorized" }, 401);
+        const auth = await requirePerm(request, env, "coupons:write");
+        if (auth.error) return auth.error;
         const code = cpMatch[1].toUpperCase();
         if (method === "PATCH") {
           const b: any = await request.json().catch(() => ({}));
@@ -624,13 +1020,15 @@ export default {
       }
 
       if (pathname === "/api/admin/reviews" && method === "GET") {
-        if (!(await isAdmin(request, env))) return json({ error: "Unauthorized" }, 401);
+        const auth = await requirePerm(request, env, "reviews:read");
+        if (auth.error) return auth.error;
         const { results } = await db.prepare("SELECT r.id, r.product_id AS productId, p.name AS productName, r.author, r.location, r.review_date AS date, r.comment, r.rating, r.verified FROM reviews r JOIN products p ON p.id=r.product_id ORDER BY r.id DESC").all();
         return json(results || []);
       }
 
       if (pathname === "/api/admin/media" && method === "GET") {
-        if (!(await isAdmin(request, env))) return json({ error: "Unauthorized" }, 401);
+        const auth = await requirePerm(request, env, "media:read");
+        if (auth.error) return auth.error;
         const { results } = await db.prepare("SELECT * FROM media_assets ORDER BY id DESC").all();
         const builtin = [
           "ghee-hd-1.jpg", "ghee-hd-2.jpg", "honey-1.jpg", "honey-2.jpg",
@@ -641,7 +1039,8 @@ export default {
       }
 
       if (pathname === "/api/admin/upload" && method === "POST") {
-        if (!(await isAdmin(request, env))) return json({ error: "Unauthorized" }, 401);
+        const auth = await requirePerm(request, env, "media:write");
+        if (auth.error) return auth.error;
         const b: any = await request.json().catch(() => ({}));
         if (typeof b.dataUrl !== "string" || !b.dataUrl.startsWith("data:image/")) {
           return json({ error: "বৈধ ছবি দিন" }, 400);
@@ -652,7 +1051,8 @@ export default {
       }
 
       if (pathname === "/api/admin/backup" && method === "GET") {
-        if (!(await isAdmin(request, env))) return json({ error: "Unauthorized" }, 401);
+        const auth = await requirePerm(request, env, "backup:read");
+        if (auth.error) return auth.error;
         const products = (await db.prepare("SELECT * FROM products ORDER BY id DESC").all()).results;
         const categories = (await db.prepare("SELECT * FROM categories ORDER BY sort_order ASC").all()).results;
         const coupons = (await db.prepare("SELECT * FROM coupons ORDER BY code ASC").all()).results;
@@ -662,7 +1062,8 @@ export default {
       }
 
       if (pathname === "/api/admin/restore" && method === "POST") {
-        if (!(await isAdmin(request, env))) return json({ error: "Unauthorized" }, 401);
+        const auth = await requirePerm(request, env, "backup:write");
+        if (auth.error) return auth.error;
         const b: any = await request.json().catch(() => ({}));
         if (b.settings && typeof b.settings === "object") {
           for (const key of ["brand", "hero", "trustBadges", "promo", "delivery", "about"]) {
