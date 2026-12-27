@@ -886,9 +886,6 @@ export default {
           if (auth.user.id === targetId && nextActive === 0) {
             return json({ error: "নিজের অ্যাকাউন্ট নিষ্ক্রিয় করা যাবে না।" }, 400);
           }
-          if (auth.user.id === targetId && nextRole !== "admin") {
-            return json({ error: "নিজের অ্যাডমিন রোল পরিবর্তন করা যাবে না।" }, 400);
-          }
           if (existing.role === "admin" && existing.active === 1 && (nextRole !== "admin" || nextActive === 0)) {
             const cnt = await db.prepare("SELECT COUNT(*) AS c FROM admin_users WHERE role = 'admin' AND active = 1").first<{ c: number }>();
             if ((cnt?.c || 0) <= 1) {

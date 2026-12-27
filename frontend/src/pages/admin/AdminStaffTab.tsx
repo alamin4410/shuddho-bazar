@@ -40,7 +40,13 @@ export const ROLE_META: Record<AdminRole, { label: string; badgeClass: string; s
 
 const ROLE_OPTIONS: AdminRole[] = ["admin", "manager", "moderator", "cashier"];
 
-export function AdminStaffTab({ currentUserId }: { currentUserId: number }) {
+export function AdminStaffTab({
+  currentUserId,
+  onProfileUpdated,
+}: {
+  currentUserId: number;
+  onProfileUpdated?: () => Promise<void>;
+}) {
   const [staff, setStaff] = useState<StaffMember[]>([]);
   const [loading, setLoading] = useState(true);
 
@@ -108,7 +114,8 @@ export function AdminStaffTab({ currentUserId }: { currentUserId: number }) {
     if (!editing) return;
     setSavingEdit(true);
     try {
-      await adminApi.updateStaff(editing.id, {
+      const updatedId = editing.id;
+      await adminApi.updateStaff(updatedId, {
         fullName: editFullName.trim(),
         role: editRole,
         ...(editPassword ? { password: editPassword } : {}),
@@ -116,6 +123,9 @@ export function AdminStaffTab({ currentUserId }: { currentUserId: number }) {
       setEditing(null);
       toast.success("স্টাফ তথ্য আপডেট হয়েছে!");
       await loadStaff();
+      if (updatedId === currentUserId && onProfileUpdated) {
+        await onProfileUpdated();
+      }
     } catch (err: any) {
       toast.error(err.message || "আপডেট ব্যর্থ হয়েছে");
     } finally {
@@ -375,15 +385,21 @@ export function AdminStaffTab({ currentUserId }: { currentUserId: number }) {
               রোল (Role)
               <select
                 value={editRole}
-                disabled={editing.id === currentUserId}
                 onChange={(e) => setEditRole(e.target.value as AdminRole)}
-                className="mt-1 h-10 w-full rounded-xl border border-[#19674D]/55 bg-white px-3 text-sm font-bold disabled:opacity-60"
+                className="mt-1 h-10 w-full rounded-xl border border-[#19674D]/55 bg-white px-3 text-sm font-bold"
               >
                 {ROLE_OPTIONS.map((r) => (
                   <option key={r} value={r}>{ROLE_META[r].label}</option>
                 ))}
               </select>
             </label>
+            {editing.id === currentUserId && (
+              <p className="rounded-xl bg-[#E2F1EC] px-3 py-2 text-[11px] font-medium text-[#0D3326]">
+                {staff.filter((s) => s.role === "admin" && s.active).length <= 1 && editing.role === "admin"
+                  ? "দ্রষ্টব্য: এটি একমাত্র সক্রিয় Admin অ্যাকাউন্ট। অন্য রোল নির্বাচন করতে আগে আরেকজন সক্রিয় Admin যোগ করুন।"
+                  : "সতর্কতা: নিজের রোল পরিবর্তন করলে আপনার বর্তমান প্যানেল অ্যাক্সেস সাথে সাথে বদলে যাবে।"}
+              </p>
+            )}
             <label className="block text-xs font-bold text-[#0D3326]">
               নতুন পাসওয়ার্ড সেট করুন (ঐচ্ছিক)
               <input

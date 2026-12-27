@@ -199,9 +199,6 @@ router.patch("/staff/:id", requirePermission("staff:manage"), (req, res) => {
   if (req.adminUser.id === targetId && nextActive === 0) {
     return res.status(400).json({ error: "নিজের অ্যাকাউন্ট নিষ্ক্রিয় করা যাবে না।" });
   }
-  if (req.adminUser.id === targetId && nextRole !== "admin") {
-    return res.status(400).json({ error: "নিজের অ্যাডমিন রোল পরিবর্তন করা যাবে না।" });
-  }
 
   if (existing.role === "admin" && existing.active === 1 && (nextRole !== "admin" || nextActive === 0)) {
     const activeAdmins = db

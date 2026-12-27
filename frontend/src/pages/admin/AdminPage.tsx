@@ -1217,7 +1217,18 @@ export function AdminPage() {
             <AdminBackupTab onRestored={async () => { await Promise.all([refreshSiteData(), loadAdminData()]); }} />
           )}
           {activeTab === "staff" && hasPerm("staff:manage") && currentUser && (
-            <AdminStaffTab currentUserId={currentUser.id} />
+            <AdminStaffTab
+              currentUserId={currentUser.id}
+              onProfileUpdated={async () => {
+                try {
+                  const v = await adminApi.verify();
+                  setCurrentUser(v.user);
+                  await loadAdminData(v.user);
+                } catch {
+                  // ignore
+                }
+              }}
+            />
           )}
         </main>
       </div>
