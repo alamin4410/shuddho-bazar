@@ -69,8 +69,13 @@ class HttpError extends Error {
 
 router.get("/", requirePermission("orders:read"), (_req, res) => {
   const orders = db.prepare("SELECT * FROM orders ORDER BY created_at DESC, id DESC").all();
-  const itemsStmt = db.prepare("SELECT * FROM order_items WHERE order_id = ?");
-  res.json(orders.map((o) => formatOrderRow(o, itemsStmt.all(o.id))));
+  const itemsByOrder = new Map();
+  for (const it of db.prepare("SELECT * FROM order_items").all()) {
+    let list = itemsByOrder.get(it.order_id);
+    if (!list) { list = []; itemsByOrder.set(it.order_id, list); }
+    list.push(it);
+  }
+  res.json(orders.map((o) => formatOrderRow(o, itemsByOrder.get(o.id) || [])));
 });
 
 router.get("/:id", (req, res) => {
@@ -255,15 +260,10 @@ router.post("/", (req, res, next) => {
     const total = Math.max(0, netSubtotal + shipping);
 
     // Sequential ORD-xxxx generation serialized under BEGIN IMMEDIATE
-    const existingIds = db.prepare("SELECT id FROM orders WHERE id LIKE 'ORD-%'").all();
-    let maxNum = 1042;
-    for (const row of existingIds) {
-      const m = /^ORD-(\d+)$/.exec(row.id);
-      if (m) {
-        const n = Number.parseInt(m[1], 10);
-        if (Number.isFinite(n) && n > maxNum) maxNum = n;
-      }
-    }
+    const maxRow = db
+      .prepare("SELECT MAX(CAST(SUBSTR(id, 5) AS INTEGER)) AS maxId FROM orders WHERE id GLOB 'ORD-[0-9]*'")
+      .get();
+    const maxNum = Math.max(1042, Number(maxRow?.maxId) || 1042);
     const nextNum = maxNum + 1;
     const orderId = `ORD-${nextNum}`;
 

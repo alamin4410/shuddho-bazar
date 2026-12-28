@@ -1073,7 +1073,7 @@ export function CheckoutPage() {
               </div>
             </div>
 
-            <Button type="submit" form="checkout-form" size="lg" className="w-full" disabled={submitting}>
+            <Button type="submit" form="checkout-form" size="lg" className="w-full" disabled={submitting || couponLoading}>
               {submitting ? "প্রক্রিয়াকরণ হচ্ছে..." : "অর্ডার নিশ্চিত করুন"}
             </Button>
           </div>

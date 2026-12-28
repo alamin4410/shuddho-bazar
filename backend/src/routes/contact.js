@@ -12,6 +12,7 @@ router.get("/", requirePermission("inbox:read"), (_req, res) => {
 
 router.patch("/:id", requirePermission("inbox:write"), (req, res) => {
   const id = Number(req.params.id);
+  if (!Number.isInteger(id) || id <= 0) return res.status(400).json({ error: "Invalid message ID" });
   const isRead = req.body?.is_read ? 1 : 0;
   const info = db.prepare("UPDATE contact_messages SET is_read = ? WHERE id = ?").run(isRead, id);
   if (info.changes === 0) return res.status(404).json({ error: "Message not found" });
@@ -20,6 +21,7 @@ router.patch("/:id", requirePermission("inbox:write"), (req, res) => {
 
 router.delete("/:id", requirePermission("inbox:write"), (req, res) => {
   const id = Number(req.params.id);
+  if (!Number.isInteger(id) || id <= 0) return res.status(400).json({ error: "Invalid message ID" });
   const info = db.prepare("DELETE FROM contact_messages WHERE id = ?").run(id);
   if (info.changes === 0) return res.status(404).json({ error: "Message not found" });
   res.json({ ok: true, id });

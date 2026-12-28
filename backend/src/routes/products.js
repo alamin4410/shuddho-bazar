@@ -33,13 +33,47 @@ router.get("/", (req, res) => {
     );
   }
 
-  const variantsStmt = db.prepare("SELECT label, price, regular_price FROM product_variants WHERE product_id = ?");
-  const imagesStmt = db.prepare("SELECT url FROM images WHERE product_id = ? ORDER BY sort_order ASC, id ASC");
-  const reviewsStmt = db.prepare(
-    "SELECT id, author, location, review_date AS date, comment, rating, verified FROM reviews WHERE product_id = ? ORDER BY id ASC"
-  );
+  const variantsByProduct = new Map();
+  for (const v of db.prepare("SELECT product_id, label, price, regular_price FROM product_variants").all()) {
+    let list = variantsByProduct.get(v.product_id);
+    if (!list) { list = []; variantsByProduct.set(v.product_id, list); }
+    list.push({ label: v.label, price: v.price, regular_price: v.regular_price });
+  }
 
-  const result = rows.map((r) => formatProduct(r, variantsStmt, imagesStmt, reviewsStmt));
+  const imagesByProduct = new Map();
+  for (const img of db.prepare("SELECT product_id, url FROM images ORDER BY sort_order ASC, id ASC").all()) {
+    let list = imagesByProduct.get(img.product_id);
+    if (!list) { list = []; imagesByProduct.set(img.product_id, list); }
+    list.push(img.url);
+  }
+
+  const reviewsByProduct = new Map();
+  for (const rev of db.prepare("SELECT id, product_id, author, location, review_date AS date, comment, rating, verified FROM reviews ORDER BY id ASC").all()) {
+    let list = reviewsByProduct.get(rev.product_id);
+    if (!list) { list = []; reviewsByProduct.set(rev.product_id, list); }
+    list.push({
+      id: rev.id,
+      author: rev.author,
+      location: rev.location,
+      date: rev.date,
+      comment: rev.comment,
+      rating: rev.rating,
+      verified: Boolean(rev.verified),
+    });
+  }
+
+  const result = rows.map((row) => ({
+    ...row,
+    on_sale: Boolean(row.on_sale),
+    in_stock: Boolean(row.in_stock),
+    is_bestseller: Boolean(row.is_bestseller),
+    is_hero: Boolean(row.is_hero),
+    categories: row.category_name ? [row.category_name] : [],
+    category_slugs: row.category_slug ? [row.category_slug] : [],
+    variants: variantsByProduct.get(row.id) || [],
+    images: imagesByProduct.get(row.id) || [],
+    reviews: reviewsByProduct.get(row.id) || [],
+  }));
   res.json({ count: result.length, products: result });
 });
 
@@ -103,7 +137,15 @@ router.post("/", requirePermission("products:write"), (req, res) => {
   try {
     db.exec("BEGIN IMMEDIATE");
     const maxId = db.prepare("SELECT COALESCE(MAX(id), 1300) AS m FROM products").get().m;
-    const newId = Number(b.id) > 0 ? Number(b.id) : maxId + 1;
+    const requestedId = Number(b.id);
+    if (Number.isInteger(requestedId) && requestedId > 0) {
+      const dup = db.prepare("SELECT id FROM products WHERE id = ?").get(requestedId);
+      if (dup) {
+        db.exec("ROLLBACK");
+        return res.status(409).json({ error: "এই প্রোডাক্ট ID আগে থেকেই ব্যবহৃত হচ্ছে।" });
+      }
+    }
+    const newId = Number.isInteger(requestedId) && requestedId > 0 ? requestedId : maxId + 1;
     const slug = String(b.slug || "").trim() || makeSlug(name, newId);
 
     db.prepare(`
@@ -188,7 +230,7 @@ router.put("/:id", requirePermission("products:write"), (req, res) => {
       isBestseller, isHero, id
     );
 
-    if (Array.isArray(b.variants)) {
+    if (Array.isArray(b.variants) && b.variants.length > 0) {
       db.prepare("DELETE FROM product_variants WHERE product_id = ?").run(id);
       const insVar = db.prepare("INSERT INTO product_variants (product_id, label, price, regular_price) VALUES (?, ?, ?, ?)");
       for (const v of b.variants) {
@@ -199,11 +241,14 @@ router.put("/:id", requirePermission("products:write"), (req, res) => {
     }
 
     if (Array.isArray(b.images)) {
-      db.prepare("DELETE FROM images WHERE product_id = ?").run(id);
-      const insImg = db.prepare("INSERT INTO images (product_id, url, sort_order) VALUES (?, ?, ?)");
-      b.images.filter((u) => typeof u === "string" && u.trim() !== "").forEach((url, idx) => {
-        insImg.run(id, url.trim(), idx);
-      });
+      const cleanImgs = b.images.filter((u) => typeof u === "string" && u.trim() !== "");
+      if (cleanImgs.length > 0) {
+        db.prepare("DELETE FROM images WHERE product_id = ?").run(id);
+        const insImg = db.prepare("INSERT INTO images (product_id, url, sort_order) VALUES (?, ?, ?)");
+        cleanImgs.forEach((url, idx) => {
+          insImg.run(id, url.trim(), idx);
+        });
+      }
     }
 
     db.exec("COMMIT");
@@ -221,6 +266,7 @@ router.put("/:id", requirePermission("products:write"), (req, res) => {
 
 router.patch("/:id", requirePermission("products:write"), (req, res) => {
   const id = Number(req.params.id);
+  if (!Number.isInteger(id) || id <= 0) return res.status(400).json({ error: "Invalid product ID" });
   const existing = db.prepare("SELECT * FROM products WHERE id = ?").get(id);
   if (!existing) return res.status(404).json({ error: "Product not found" });
 
@@ -297,7 +343,13 @@ router.post("/:id/reviews", (req, res) => {
 router.delete("/:id/reviews/:reviewId", requirePermission("reviews:write"), (req, res) => {
   const id = Number(req.params.id);
   const reviewId = Number(req.params.reviewId);
-  db.prepare("DELETE FROM reviews WHERE id = ? AND product_id = ?").run(reviewId, id);
+  if (!Number.isInteger(id) || id <= 0 || !Number.isInteger(reviewId) || reviewId <= 0) {
+    return res.status(400).json({ error: "Invalid ID" });
+  }
+  const info = db.prepare("DELETE FROM reviews WHERE id = ? AND product_id = ?").run(reviewId, id);
+  if (info.changes === 0) {
+    return res.status(404).json({ error: "Review not found" });
+  }
   const stats = db.prepare("SELECT COUNT(*) AS cnt, COALESCE(AVG(rating), 4.8) AS avg FROM reviews WHERE product_id = ?").get(id);
   db.prepare("UPDATE products SET review_count = ?, rating = ? WHERE id = ?")
     .run(stats.cnt, Number(stats.avg.toFixed(1)), id);

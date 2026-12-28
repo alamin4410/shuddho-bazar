@@ -199,6 +199,12 @@ export function Header() {
                   ref={searchInputRef}
                   value={query}
                   onChange={(e) => setQuery(e.target.value)}
+                  onKeyDown={(e) => {
+                    if (e.key === "Escape") {
+                      e.preventDefault();
+                      setSearchOpen(false);
+                    }
+                  }}
                   placeholder="পণ্য, ক্যাটাগরি বা উৎস খুঁজুন..."
                   aria-label="পণ্য অনুসন্ধান"
                   className="min-h-[44px] w-full rounded-full border-[#19674D]/75 bg-white pl-10 pr-11 text-sm"

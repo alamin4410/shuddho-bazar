@@ -48,7 +48,7 @@ flowchart LR
     User["Customer / Staff Browser"] --> Worker["Cloudflare Worker (worker/src/index.ts)"]
     Worker -->|Static SPA| Assets["React 19 + Vite (frontend/dist)"]
     Worker -->|/api/* + PBKDF2 RBAC| D1["Cloudflare D1 SQLite (shuddho-bazar-db)"]
-    LocalDev["Local Dev (Vite :5173)"] -->|/api/*| Express["Express API (:5000)"]
+    LocalDev["Local Dev (Vite :5173)"] -->|/api/*| Express["Express API (:5050)"]
     Express --> SQLite["SQLite WAL (database/shuddho_bazar.db)"]
 ```
 
@@ -112,7 +112,7 @@ shuddho-bazar/
 # 1. Seed local SQLite database
 npm run db:seed
 
-# 2. Install & start backend API (Port 5000)
+# 2. Install & start backend API (Port 5050)
 cd backend && npm install && npm run dev
 
 # 3. Install & start frontend app (Port 5173)
@@ -122,7 +122,7 @@ cd frontend && npm install && npm run dev
 ### Environment Variables (`.env`)
 | Variable | Default | Description |
 | :--- | :--- | :--- |
-| `PORT` | `5000` | Express API port |
+| `PORT` | `5050` | Express API port |
 | `CORS_ORIGIN` | `http://localhost:5173` | Allowed frontend origins |
 | `ADMIN_INITIAL_PASSWORD` | *(seeded locally)* | Initial password for bootstrap `admin` user when `admin_users` is empty |
 | `ADMIN_API_KEY` | *(optional)* | Programmatic `X-Admin-Key` header secret for CI/API automation |

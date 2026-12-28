@@ -2,7 +2,9 @@ import { fileURLToPath } from "node:url";
 import { defineConfig } from "vite";
 import react from "@vitejs/plugin-react";
 
-export default defineConfig(() => ({
+export default defineConfig(() => {
+  const apiTarget = process.env.API_PROXY_TARGET || "http://localhost:5050";
+  return {
   plugins: [react()],
   optimizeDeps: {
     include: [
@@ -24,7 +26,7 @@ export default defineConfig(() => ({
   server: {
     proxy: {
       "/api": {
-        target: "http://localhost:5000",
+        target: apiTarget,
         changeOrigin: true,
         configure(proxy) {
           proxy.on("error", (_err, _req, res) => {
@@ -36,7 +38,7 @@ export default defineConfig(() => ({
         },
       },
       "/uploads": {
-        target: "http://localhost:5000",
+        target: apiTarget,
         changeOrigin: true,
       },
     },
@@ -78,4 +80,5 @@ export default defineConfig(() => ({
       "@": fileURLToPath(new URL("./src", import.meta.url)),
     },
   },
-}));
+  };
+});

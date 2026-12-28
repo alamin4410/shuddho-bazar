@@ -35,11 +35,11 @@ function parseSortParam(val: string | null): SortOption {
   return val && VALID_SORTS.has(val as SortOption) ? (val as SortOption) : "featured";
 }
 
-function parseMaxPriceParam(val: string | null): number {
-  if (!val) return MAX_PRODUCT_PRICE;
+function parseMaxPriceParam(val: string | null, ceilPrice: number): number {
+  if (!val) return ceilPrice;
   const num = Number(val);
-  if (!Number.isFinite(num)) return MAX_PRODUCT_PRICE;
-  return Math.min(MAX_PRODUCT_PRICE, Math.max(MIN_PRODUCT_PRICE, Math.round(num)));
+  if (!Number.isFinite(num)) return ceilPrice;
+  return Math.min(ceilPrice, Math.max(MIN_PRODUCT_PRICE, Math.round(num)));
 }
 
 function parseRatingParam(val: string | null): number {
@@ -62,6 +62,10 @@ const CATEGORY_ICON_MAP: Record<string, React.ElementType> = {
 
 export function ShopPage() {
   const { products, categories } = useStore();
+  const dynamicMaxPrice = useMemo(
+    () => Math.max(MAX_PRODUCT_PRICE, ...products.map((p) => p.price)),
+    [products],
+  );
   const dynamicCategories = useMemo(
     () => [
       { slug: "all", label: "সব পণ্য", icon: LayoutGrid },
@@ -80,7 +84,7 @@ export function ShopPage() {
   const urlQuery = searchParams.get("q") || "";
   const urlSale = searchParams.get("on_sale") === "true";
   const urlSort = parseSortParam(searchParams.get("sort"));
-  const urlMaxPrice = parseMaxPriceParam(searchParams.get("maxPrice"));
+  const urlMaxPrice = parseMaxPriceParam(searchParams.get("maxPrice"), dynamicMaxPrice);
   const urlRating = parseRatingParam(searchParams.get("rating"));
 
   const [searchText, setSearchText] = useState(urlQuery);
@@ -140,9 +144,9 @@ export function ShopPage() {
   };
 
   const handleMaxPriceChange = (val: number) => {
-    const clamped = Math.min(MAX_PRODUCT_PRICE, Math.max(MIN_PRODUCT_PRICE, val));
+    const clamped = Math.min(dynamicMaxPrice, Math.max(MIN_PRODUCT_PRICE, val));
     setMaxPrice(clamped);
-    updateParam("maxPrice", clamped < MAX_PRODUCT_PRICE ? String(clamped) : null, true);
+    updateParam("maxPrice", clamped < dynamicMaxPrice ? String(clamped) : null, true);
   };
 
   const handleRatingChange = (val: number) => {
@@ -171,7 +175,7 @@ export function ShopPage() {
   const handleResetFilters = () => {
     setSearchText("");
     setOnlySale(false);
-    setMaxPrice(MAX_PRODUCT_PRICE);
+    setMaxPrice(dynamicMaxPrice);
     setMinRating(0);
     setSortBy("featured");
     const next = new URLSearchParams(searchParams);
@@ -209,7 +213,7 @@ export function ShopPage() {
       list = [...list].sort((a, b) => b.rating - a.rating);
     }
     return list;
-  }, [activeCategory, searchText, sortBy, onlySale, maxPrice, minRating]);
+  }, [products, activeCategory, searchText, sortBy, onlySale, maxPrice, minRating]);
 
   return (
     <div className="mx-auto max-w-7xl px-4 py-8 sm:px-6 lg:px-8">
@@ -334,7 +338,7 @@ export function ShopPage() {
                 id="shop-price-range"
                 type="range"
                 min={MIN_PRODUCT_PRICE}
-                max={MAX_PRODUCT_PRICE}
+                max={dynamicMaxPrice}
                 step={1}
                 value={maxPrice}
                 onChange={(e) => handleMaxPriceChange(Number(e.target.value))}
@@ -342,7 +346,7 @@ export function ShopPage() {
               />
               <div className="flex justify-between text-[11px] font-medium text-ink-muted">
                 <span>{formatBDT(MIN_PRODUCT_PRICE)}</span>
-                <span>{formatBDT(MAX_PRODUCT_PRICE)}</span>
+                <span>{formatBDT(dynamicMaxPrice)}</span>
               </div>
             </div>
 
@@ -377,7 +381,7 @@ export function ShopPage() {
               </div>
             </div>
 
-            {(onlySale || activeCategory !== "all" || searchText.trim() !== "" || maxPrice < MAX_PRODUCT_PRICE || minRating > 0) && (
+            {(onlySale || activeCategory !== "all" || searchText.trim() !== "" || maxPrice < dynamicMaxPrice || minRating > 0) && (
               <button
                 type="button"
                 onClick={handleResetFilters}

@@ -21,7 +21,7 @@ const PAYMENT_LABELS: Record<string, string> = {
 };
 
 export function InvoiceDialog() {
-  const { invoiceOrder, setInvoiceOrder } = useStore();
+  const { invoiceOrder, setInvoiceOrder, siteSettings } = useStore();
   const [copied, setCopied] = useState(false);
 
   if (!invoiceOrder) return null;
@@ -41,7 +41,7 @@ export function InvoiceDialog() {
   };
 
   const whatsappText = encodeURIComponent(
-    `শুদ্ধ বাজার — চালানপত্র\nঅর্ডার নম্বর: ${invoiceOrder.id}\nতারিখ: ${invoiceOrder.date}\nগ্রাহক: ${invoiceOrder.customer.name}\nমোট বিল: ${formatBDT(invoiceOrder.total)}\nস্ট্যাটাস: ${invoiceOrder.status}`,
+    `${siteSettings.brand.name} — চালানপত্র\nঅর্ডার নম্বর: ${invoiceOrder.id}\nতারিখ: ${invoiceOrder.date}\nগ্রাহক: ${invoiceOrder.customer.name}\nমোট বিল: ${formatBDT(invoiceOrder.total)}\nস্ট্যাটাস: ${invoiceOrder.status}`,
   );
   const whatsappUrl = `https://wa.me/?text=${whatsappText}`;
 
@@ -56,7 +56,7 @@ export function InvoiceDialog() {
               </span>
               <div>
                 <div className="flex flex-wrap items-center gap-2">
-                  <DialogTitle className="text-lg">শুদ্ধ বাজার — চালানপত্র</DialogTitle>
+                  <DialogTitle className="text-lg">{siteSettings.brand.name} — চালানপত্র</DialogTitle>
                   {isCancelled ? (
                     <span className="inline-flex items-center gap-1 rounded-full border border-red-700/40 bg-red-100 px-2.5 py-0.5 text-[11px] font-bold text-red-900">
                       <XCircle className="h-3.5 w-3.5 text-red-700" />

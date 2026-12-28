@@ -37,6 +37,11 @@ function formatStaffRow(row) {
 router.post("/login", (req, res) => {
   const ip = req.ip || "local";
   const now = Date.now();
+  if (loginAttempts.size > 500) {
+    for (const [k, v] of loginAttempts) {
+      if (now > v.resetAt) loginAttempts.delete(k);
+    }
+  }
   const entry = loginAttempts.get(ip) || { count: 0, resetAt: now + 60_000 };
   if (now > entry.resetAt) {
     entry.count = 0;
@@ -408,9 +413,17 @@ router.put("/settings/:key", requirePermission("settings:write"), (req, res) => 
   if (!allowedKeys.has(key)) {
     return res.status(400).json({ error: "Invalid settings key" });
   }
-  const value = req.body?.value ?? req.body;
+  let value = req.body?.value ?? req.body;
   if (!value || typeof value !== "object") {
     return res.status(400).json({ error: "Settings payload must be an object or array" });
+  }
+  if (key === "delivery" && !Array.isArray(value)) {
+    value = {
+      ...value,
+      insideDhakaFee: Math.max(0, Math.round(Number(value.insideDhakaFee ?? 60) || 0)),
+      outsideDhakaFee: Math.max(0, Math.round(Number(value.outsideDhakaFee ?? 120) || 0)),
+      freeShippingThreshold: Math.max(0, Math.round(Number(value.freeShippingThreshold ?? 1500) || 0)),
+    };
   }
   db.prepare(`
     INSERT INTO site_settings (key, value_json, updated_at)

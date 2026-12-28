@@ -9,6 +9,7 @@ import { Input } from "@/components/ui/Input";
 export function CartPage() {
   const {
     products,
+    siteSettings,
     cart,
     updateQuantity,
     removeFromCart,
@@ -28,7 +29,7 @@ export function CartPage() {
   const netSubtotal = Math.max(0, subtotal - discount);
   const shipping = getShippingFee("dhaka");
   const total = Math.max(0, netSubtotal + shipping);
-  const FREE_SHIPPING_THRESHOLD = 1500;
+  const FREE_SHIPPING_THRESHOLD = Number(siteSettings.delivery?.freeShippingThreshold ?? 1500);
   const isFreeByCoupon = appliedCouponRule?.type === "free_shipping";
   const isFreeByThreshold = netSubtotal >= FREE_SHIPPING_THRESHOLD;
   const isFreeShipping = isFreeByCoupon || isFreeByThreshold;
@@ -179,7 +180,7 @@ export function CartPage() {
                     </span>
                   ) : (
                     <span>
-                      ফ্রি ডেলিভারির (৳১,৫০০) জন্য আর{" "}
+                      ফ্রি ডেলিভারির ({formatBDT(FREE_SHIPPING_THRESHOLD)}) জন্য আর{" "}
                       <strong className="text-[#19674D]">
                         {formatBDT(remainingForFreeShipping)}
                       </strong>{" "}

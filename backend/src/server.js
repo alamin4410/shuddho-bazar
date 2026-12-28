@@ -12,7 +12,7 @@ const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const uploadsDir = path.resolve(__dirname, "..", "..", "frontend", "public", "uploads");
 
 export const app = express();
-const PORT = Number(process.env.PORT) || 5000;
+const PORT = Number(process.env.PORT) || 5050;
 
 const allowedOrigins = (process.env.CORS_ORIGIN || "http://localhost:5173")
   .split(",")
@@ -74,7 +74,7 @@ const isDirectEntry =
   pathToFileURL(path.resolve(process.argv[1])).href === import.meta.url;
 
 if (isDirectEntry) {
-  app.listen(PORT, () => {
+  app.listen({ port: PORT, backlog: 2048 }, () => {
     console.log(`Shuddho Bazar API running at http://localhost:${PORT}`);
   });
 }

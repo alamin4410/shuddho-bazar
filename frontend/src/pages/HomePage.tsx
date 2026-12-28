@@ -111,8 +111,10 @@ export function HomePage() {
     [products]
   );
   const visibleShelf = useMemo(() => {
+    if (shelfPool.length === 0) return [];
     const list = [];
-    for (let i = 0; i < 4; i++) {
+    const count = Math.min(4, shelfPool.length);
+    for (let i = 0; i < count; i++) {
       list.push(shelfPool[(shelfOffset + i) % shelfPool.length]);
     }
     return list;
@@ -146,7 +148,8 @@ export function HomePage() {
       });
       return;
     }
-    const res = await applyCoupon("SHUDDHO10");
+    const promoCode = (siteSettings.promo?.couponCode || "SHUDDHO10").trim().toUpperCase();
+    const res = await applyCoupon(promoCode);
     if (!res.ok) {
       setOfferStatus({
         ok: false,
@@ -156,7 +159,7 @@ export function HomePage() {
     }
     setOfferStatus({
       ok: true,
-      text: "ধন্যবাদ! আপনার প্রথম অর্ডারের জন্য SHUDDHO10 (১০% ছাড়) কুপনটি সক্রিয় করা হয়েছে।",
+      text: `ধন্যবাদ! আপনার প্রথম অর্ডারের জন্য ${promoCode} কুপনটি সক্রিয় করা হয়েছে।`,
     });
     setOfferEmail("");
   };

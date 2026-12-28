@@ -62,12 +62,23 @@ export function ProductDetailPage() {
   };
 
   useEffect(() => {
+    setQuantity(1);
+    setActiveAction("order");
+    setActiveTab("description");
+  }, [id]);
+
+  useEffect(() => {
     if (product) {
-      setSelectedVariant(product.default_variant || product.variants[0]?.label || "");
-      setActiveImage(product.images[0] || product.thumbnail);
-      setQuantity(1);
-      setActiveAction("order");
-      setActiveTab("description");
+      setSelectedVariant((prev) =>
+        prev && product.variants.some((v) => v.label === prev)
+          ? prev
+          : product.default_variant || product.variants[0]?.label || "",
+      );
+      setActiveImage((prev) =>
+        prev && (product.images.includes(prev) || prev === product.thumbnail)
+          ? prev
+          : product.images[0] || product.thumbnail,
+      );
     }
   }, [id, product]);
 

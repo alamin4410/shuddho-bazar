@@ -16,6 +16,7 @@ import {
 export function CartSheet() {
   const {
     products,
+    siteSettings,
     cart,
     isCartOpen,
     setIsCartOpen,
@@ -52,7 +53,8 @@ export function CartSheet() {
   const netSubtotal = Math.max(0, subtotal - discount);
   const shippingPreview = getShippingFee("dhaka");
   const total = Math.max(0, netSubtotal + shippingPreview);
-  const FREE_SHIPPING_THRESHOLD = 1500;
+  const FREE_SHIPPING_THRESHOLD = Number(siteSettings.delivery?.freeShippingThreshold ?? 1500);
+  const insideFeePreview = Number(siteSettings.delivery?.insideDhakaFee ?? 60);
   const isFreeByCoupon = appliedCouponRule?.type === "free_shipping";
   const isFreeByThreshold = netSubtotal >= FREE_SHIPPING_THRESHOLD;
   const isFreeShipping = isFreeByCoupon || isFreeByThreshold;
@@ -198,7 +200,7 @@ export function CartSheet() {
                   </span>
                 ) : (
                   <span>
-                    ফ্রি ডেলিভারির (৳১,৫০০) জন্য আর{" "}
+                    ফ্রি ডেলিভারির ({formatBDT(FREE_SHIPPING_THRESHOLD)}) জন্য আর{" "}
                     <strong className="text-[#19674D]">
                       {formatBDT(remainingForFreeShipping)}
                     </strong>{" "}
@@ -283,7 +285,7 @@ export function CartSheet() {
               )}
               <div className="flex justify-between text-xs text-ink-muted">
                 <span>ডেলিভারি চার্জ</span>
-                <span>{shippingPreview === 0 ? "ফ্রি" : "৳৬০ থেকে (চেকআউটে নির্ধারিত)"}</span>
+                <span>{shippingPreview === 0 ? "ফ্রি" : `${formatBDT(insideFeePreview)} থেকে (চেকআউটে নির্ধারিত)`}</span>
               </div>
               <div className="flex justify-between border-t border-stone-border pt-2 font-display text-base font-bold text-ink">
                 <span>সর্বমোট</span>

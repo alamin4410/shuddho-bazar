@@ -116,6 +116,8 @@ export function AdminPage() {
   const [prodStockFilter, setProdStockFilter] = useState<"all" | "in" | "out">("all");
   const [editingProduct, setEditingProduct] = useState<any | null>(null);
   const [prodModalOpen, setProdModalOpen] = useState(false);
+  const [confirmDeleteProductId, setConfirmDeleteProductId] = useState<number | null>(null);
+  const [confirmDeleteCatSlug, setConfirmDeleteCatSlug] = useState<string | null>(null);
   const [inlineCatOpen, setInlineCatOpen] = useState(false);
   const [inlineCatName, setInlineCatName] = useState("");
   const [inlineCatSlug, setInlineCatSlug] = useState("");
@@ -136,6 +138,18 @@ export function AdminPage() {
   const [orderFilter, setOrderFilter] = useState<string>("সব");
   const [orderSearch, setOrderSearch] = useState("");
   const [orderDrafts, setOrderDrafts] = useState<Record<string, { courier: string; trackingCode: string; estimatedDelivery: string }>>({});
+
+  useEffect(() => {
+    const onUnauthorized = () => {
+      setCurrentUser(null);
+      setAnalytics(null);
+      setOrders([]);
+      setCoupons([]);
+      toast.error("সেশন মেয়াদ শেষ হয়েছে বা অকার্যকর হয়েছে। অনুগ্রহ করে আবার লগইন করুন।");
+    };
+    window.addEventListener("shuddho-admin-unauthorized", onUnauthorized);
+    return () => window.removeEventListener("shuddho-admin-unauthorized", onUnauthorized);
+  }, []);
 
   useEffect(() => {
     const token = getAdminToken();
@@ -239,6 +253,13 @@ export function AdminPage() {
     setAnalytics(null);
     setOrders([]);
     setCoupons([]);
+    setMediaList([]);
+    setOrderDrafts({});
+    setEditingProduct(null);
+    setProdModalOpen(false);
+    setPassModalOpen(false);
+    setConfirmDeleteProductId(null);
+    setConfirmDeleteCatSlug(null);
     toast.success("লগআউট সম্পন্ন হয়েছে");
   };
 
@@ -377,8 +398,31 @@ export function AdminPage() {
     if (!editingProduct) return;
     try {
       const cat = categories.find((c) => c.slug === editingProduct.category_slug);
+      const cleanVariants = (editingProduct.variants || [])
+        .map((v: any) => ({
+          label: String(v?.label || "").trim(),
+          price: Math.max(1, Math.round(Number(v?.price) || Number(editingProduct.price) || 1)),
+          regular_price: Math.max(
+            1,
+            Math.round(Number(v?.regular_price) || Number(v?.price) || Number(editingProduct.regular_price) || 1),
+          ),
+        }))
+        .filter((v: any) => v.label.length > 0);
+      const trimmedDefault = String(editingProduct.default_variant || "").trim();
+      const syncedDefaultVariant =
+        cleanVariants.length > 0 && !cleanVariants.some((v: any) => v.label === trimmedDefault)
+          ? cleanVariants[0].label
+          : trimmedDefault || cleanVariants[0]?.label || "৫০০ গ্রাম";
+      const cleanImages = (editingProduct.images || [])
+        .map((u: unknown) => String(u ?? "").trim())
+        .filter(Boolean);
+      const cleanThumb = String(editingProduct.thumbnail || "").trim() || cleanImages[0] || "/images/hd/ghee-hd-1.jpg";
       const payload = {
         ...editingProduct,
+        thumbnail: cleanThumb,
+        images: cleanImages.length > 0 ? cleanImages : [cleanThumb],
+        default_variant: syncedDefaultVariant,
+        variants: cleanVariants.length > 0 ? cleanVariants : undefined,
         category_name: cat?.name || editingProduct.category_name,
       };
       if (editingProduct.id) {
@@ -758,7 +802,13 @@ export function AdminPage() {
                       <tr key={p.id} className="hover:bg-[#F7FCF9]">
                         <td className="p-3">
                           <div className="flex items-center gap-2.5">
-                            <img src={p.thumbnail} alt={p.name} className="h-10 w-10 rounded-lg object-cover border border-[#19674D]/25" />
+                            {p.thumbnail ? (
+                              <img src={p.thumbnail} alt={p.name} className="h-10 w-10 rounded-lg object-cover border border-[#19674D]/25" />
+                            ) : (
+                              <span className="flex h-10 w-10 items-center justify-center rounded-lg border border-[#19674D]/25 bg-[#EDF7F3] text-[#19674D]">
+                                <Package className="h-4 w-4" />
+                              </span>
+                            )}
                             <div>
                               <p className="font-bold text-[#0D3326]">{p.name}</p>
                               <p className="text-[11px] text-[#2A4D40]">উৎস: {p.origin}</p>
@@ -772,9 +822,13 @@ export function AdminPage() {
                             <button
                               type="button"
                               onClick={async () => {
-                                await adminApi.patchProduct(p.id, { in_stock: !p.in_stock });
-                                await refreshSiteData();
-                                toast.success("স্টক স্ট্যাটাস আপডেট হয়েছে");
+                                try {
+                                  await adminApi.patchProduct(p.id, { in_stock: !p.in_stock });
+                                  await refreshSiteData();
+                                  toast.success("স্টক স্ট্যাটাস আপডেট হয়েছে");
+                                } catch (err: any) {
+                                  toast.error(err?.message || "স্টক স্ট্যাটাস আপডেট করা যায়নি");
+                                }
                               }}
                               className={`rounded-full px-2.5 py-0.5 text-[11px] font-bold ${
                                 p.in_stock ? "bg-emerald-100 text-emerald-900" : "bg-red-100 text-red-800"
@@ -785,9 +839,13 @@ export function AdminPage() {
                             <button
                               type="button"
                               onClick={async () => {
-                                await adminApi.patchProduct(p.id, { is_bestseller: !p.is_bestseller });
-                                await refreshSiteData();
-                                toast.success("Best Seller আপডেট হয়েছে");
+                                try {
+                                  await adminApi.patchProduct(p.id, { is_bestseller: !p.is_bestseller });
+                                  await refreshSiteData();
+                                  toast.success("Best Seller আপডেট হয়েছে");
+                                } catch (err: any) {
+                                  toast.error(err?.message || "Best Seller আপডেট করা যায়নি");
+                                }
                               }}
                               className={`rounded-full px-2.5 py-0.5 text-[11px] font-bold ${
                                 p.is_bestseller ? "bg-amber-100 text-amber-900" : "bg-gray-100 text-gray-600"
@@ -805,21 +863,42 @@ export function AdminPage() {
                           >
                             <Edit3 className="h-3.5 w-3.5" /> এডিট
                           </button>
-                          <button
-                            type="button"
-                            onClick={async () => {
-                              try {
-                                await adminApi.deleteProduct(p.id);
-                                await Promise.all([refreshSiteData(), loadAdminData()]);
-                                toast.success("পণ্য ডিলিট হয়েছে");
-                              } catch (err: any) {
-                                toast.error(err.message);
-                              }
-                            }}
-                            className="inline-flex items-center gap-1 rounded-lg border border-red-200 px-2.5 py-1 font-bold text-red-700 hover:bg-red-50"
-                          >
-                            <Trash2 className="h-3.5 w-3.5" />
-                          </button>
+                          {confirmDeleteProductId === p.id ? (
+                            <span className="inline-flex items-center gap-1">
+                              <button
+                                type="button"
+                                onClick={async () => {
+                                  try {
+                                    await adminApi.deleteProduct(p.id);
+                                    setConfirmDeleteProductId(null);
+                                    await Promise.all([refreshSiteData(), loadAdminData()]);
+                                    toast.success("পণ্য ডিলিট হয়েছে");
+                                  } catch (err: any) {
+                                    toast.error(err.message);
+                                  }
+                                }}
+                                className="rounded-lg bg-red-600 px-2.5 py-1 font-bold text-white hover:bg-red-700"
+                              >
+                                নিশ্চিত
+                              </button>
+                              <button
+                                type="button"
+                                onClick={() => setConfirmDeleteProductId(null)}
+                                className="rounded-lg border border-gray-300 px-2 py-1 font-bold text-gray-700"
+                              >
+                                বাতিল
+                              </button>
+                            </span>
+                          ) : (
+                            <button
+                              type="button"
+                              aria-label="পণ্য ডিলিট করুন"
+                              onClick={() => setConfirmDeleteProductId(p.id)}
+                              className="inline-flex items-center gap-1 rounded-lg border border-red-200 px-2.5 py-1 font-bold text-red-700 hover:bg-red-50"
+                            >
+                              <Trash2 className="h-3.5 w-3.5" />
+                            </button>
+                          )}
                         </td>
                       </tr>
                     ))}
@@ -893,9 +972,13 @@ export function AdminPage() {
                         onBlur={async (e) => {
                           const val = e.target.value.trim();
                           if (val && val !== c.name) {
-                            await adminApi.patchCategory(c.slug, { name: val });
-                            await refreshSiteData();
-                            toast.success("ক্যাটাগরি নাম আপডেট হয়েছে");
+                            try {
+                              await adminApi.patchCategory(c.slug, { name: val });
+                              await refreshSiteData();
+                              toast.success("ক্যাটাগরি নাম আপডেট হয়েছে");
+                            } catch (err: any) {
+                              toast.error(err?.message || "ক্যাটাগরি আপডেট করা যায়নি");
+                            }
                           }
                         }}
                         className="flex-1 rounded-lg border border-[#19674D]/35 px-2.5 py-1 text-sm font-bold text-[#0D3326]"
@@ -903,9 +986,13 @@ export function AdminPage() {
                       <button
                         type="button"
                         onClick={async () => {
-                          await adminApi.patchCategory(c.slug, { active: !c.active });
-                          await refreshSiteData();
-                          toast.success(c.active ? "ক্যাটাগরি লুকানো হয়েছে" : "ক্যাটাগরি সক্রিয় হয়েছে");
+                          try {
+                            await adminApi.patchCategory(c.slug, { active: !c.active });
+                            await refreshSiteData();
+                            toast.success(c.active ? "ক্যাটাগরি লুকানো হয়েছে" : "ক্যাটাগরি সক্রিয় হয়েছে");
+                          } catch (err: any) {
+                            toast.error(err?.message || "স্ট্যাটাস পরিবর্তন করা যায়নি");
+                          }
                         }}
                         className={`rounded-full px-2.5 py-1 text-[11px] font-bold ${
                           c.active !== false ? "bg-emerald-100 text-emerald-900" : "bg-gray-200 text-gray-700"
@@ -920,9 +1007,13 @@ export function AdminPage() {
                         <select
                           value={c.icon}
                           onChange={async (e) => {
-                            await adminApi.patchCategory(c.slug, { icon: e.target.value });
-                            await refreshSiteData();
-                            toast.success("আইকন আপডেট হয়েছে");
+                            try {
+                              await adminApi.patchCategory(c.slug, { icon: e.target.value });
+                              await refreshSiteData();
+                              toast.success("আইকন আপডেট হয়েছে");
+                            } catch (err: any) {
+                              toast.error(err?.message || "আইকন আপডেট করা যায়নি");
+                            }
                           }}
                           className="rounded-lg border border-[#19674D]/35 bg-[#EDF7F3] px-2 py-1 text-[11px] font-bold"
                         >
@@ -930,17 +1021,42 @@ export function AdminPage() {
                             <option key={ic} value={ic}>{ic}</option>
                           ))}
                         </select>
-                        <button
-                          type="button"
-                          onClick={async () => {
-                            await adminApi.deleteCategory(c.slug);
-                            await refreshSiteData();
-                            toast.success("ক্যাটাগরি ডিলিট হয়েছে");
-                          }}
-                          className="rounded-lg border border-red-200 p-1.5 text-red-600 hover:bg-red-50"
-                        >
-                          <Trash2 className="h-3.5 w-3.5" />
-                        </button>
+                        {confirmDeleteCatSlug === c.slug ? (
+                          <span className="inline-flex items-center gap-1">
+                            <button
+                              type="button"
+                              onClick={async () => {
+                                try {
+                                  await adminApi.deleteCategory(c.slug);
+                                  setConfirmDeleteCatSlug(null);
+                                  await refreshSiteData();
+                                  toast.success("ক্যাটাগরি ডিলিট হয়েছে");
+                                } catch (err: any) {
+                                  toast.error(err?.message || "ক্যাটাগরি ডিলিট করা যায়নি");
+                                }
+                              }}
+                              className="rounded-lg bg-red-600 px-2 py-1 text-[11px] font-bold text-white hover:bg-red-700"
+                            >
+                              নিশ্চিত
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => setConfirmDeleteCatSlug(null)}
+                              className="rounded-lg border border-gray-300 px-2 py-1 text-[11px] font-bold text-gray-700"
+                            >
+                              বাতিল
+                            </button>
+                          </span>
+                        ) : (
+                          <button
+                            type="button"
+                            aria-label="ক্যাটাগরি ডিলিট করুন"
+                            onClick={() => setConfirmDeleteCatSlug(c.slug)}
+                            className="rounded-lg border border-red-200 p-1.5 text-red-600 hover:bg-red-50"
+                          >
+                            <Trash2 className="h-3.5 w-3.5" />
+                          </button>
+                        )}
                       </div>
                     </div>
                   </div>
@@ -1012,9 +1128,13 @@ export function AdminPage() {
                           <select
                             value={o.status}
                             onChange={async (e) => {
-                              await adminApi.updateOrder(o.id, { status: e.target.value });
-                              await loadAdminData();
-                              toast.success(`${o.id} স্ট্যাটাস আপডেট হয়েছে`);
+                              try {
+                                await adminApi.updateOrder(o.id, { status: e.target.value });
+                                await loadAdminData();
+                                toast.success(`${o.id} স্ট্যাটাস আপডেট হয়েছে`);
+                              } catch (err: any) {
+                                toast.error(err?.message || "স্ট্যাটাস আপডেট করা যায়নি");
+                              }
                             }}
                             className="h-9 rounded-xl border border-[#19674D]/65 bg-[#EDF7F3] px-3 text-xs font-bold text-[#0D3326]"
                           >
@@ -1074,9 +1194,13 @@ export function AdminPage() {
                         <button
                           type="button"
                           onClick={async () => {
-                            await adminApi.updateOrder(o.id, draft);
-                            await loadAdminData();
-                            toast.success("কুরিয়ার ও ট্র্যাকিং আপডেট হয়েছে!");
+                            try {
+                              await adminApi.updateOrder(o.id, draft);
+                              await loadAdminData();
+                              toast.success("কুরিয়ার ও ট্র্যাকিং আপডেট হয়েছে!");
+                            } catch (err: any) {
+                              toast.error(err?.message || "কুরিয়ার আপডেট করা যায়নি");
+                            }
                           }}
                           className="h-8 rounded-full bg-[#0D3B2C] px-3.5 text-xs font-bold text-white hover:bg-[#175742]"
                         >
@@ -1171,8 +1295,13 @@ export function AdminPage() {
                           <button
                             type="button"
                             onClick={async () => {
-                              await adminApi.toggleCoupon(cp.code, !cp.active);
-                              await loadAdminData();
+                              try {
+                                await adminApi.toggleCoupon(cp.code, !cp.active);
+                                await loadAdminData();
+                                toast.success(cp.active ? `${cp.code} বন্ধ করা হয়েছে` : `${cp.code} সক্রিয় করা হয়েছে`);
+                              } catch (err: any) {
+                                toast.error(err?.message || "কুপন আপডেট করা যায়নি");
+                              }
                             }}
                             className={`rounded-full px-3 py-1 text-xs font-bold ${
                               cp.active ? "bg-emerald-100 text-emerald-900" : "bg-gray-200 text-gray-700"
@@ -1182,9 +1311,15 @@ export function AdminPage() {
                           </button>
                           <button
                             type="button"
+                            aria-label="কুপন ডিলিট করুন"
                             onClick={async () => {
-                              await adminApi.deleteCoupon(cp.code);
-                              await loadAdminData();
+                              try {
+                                await adminApi.deleteCoupon(cp.code);
+                                await loadAdminData();
+                                toast.success(`${cp.code} ডিলিট হয়েছে`);
+                              } catch (err: any) {
+                                toast.error(err?.message || "কুপন ডিলিট করা যায়নি");
+                              }
                             }}
                             className="text-red-600 hover:text-red-800"
                           >
@@ -1357,6 +1492,7 @@ export function AdminPage() {
                 বিক্রয় মূল্য (৳) *
                 <input
                   type="number"
+                  min={1}
                   required
                   value={editingProduct.price}
                   onChange={(e) => setEditingProduct({ ...editingProduct, price: Number(e.target.value) })}
@@ -1367,6 +1503,7 @@ export function AdminPage() {
                 রেগুলার মূল্য (৳)
                 <input
                   type="number"
+                  min={1}
                   value={editingProduct.regular_price}
                   onChange={(e) => setEditingProduct({ ...editingProduct, regular_price: Number(e.target.value) })}
                   className="mt-1 w-full rounded-xl border border-[#19674D]/55 bg-white px-3 py-2 text-sm"
@@ -1461,11 +1598,17 @@ export function AdminPage() {
                 </div>
 
                 <div className="flex items-center gap-3">
-                  <img
-                    src={editingProduct.thumbnail}
-                    alt="Preview"
-                    className="h-14 w-14 shrink-0 rounded-xl border border-[#19674D]/35 object-cover"
-                  />
+                  {editingProduct.thumbnail ? (
+                    <img
+                      src={editingProduct.thumbnail}
+                      alt="Preview"
+                      className="h-14 w-14 shrink-0 rounded-xl border border-[#19674D]/35 object-cover"
+                    />
+                  ) : (
+                    <span className="flex h-14 w-14 shrink-0 items-center justify-center rounded-xl border border-[#19674D]/35 bg-[#EDF7F3] text-[#19674D]">
+                      <ImageIcon className="h-5 w-5" />
+                    </span>
+                  )}
                   <input
                     value={editingProduct.thumbnail}
                     onChange={(e) =>
@@ -1594,10 +1737,12 @@ export function AdminPage() {
               {editingProduct.variants.map((v: any, idx: number) => (
                 <div key={idx} className="flex items-center gap-2">
                   <input
+                    required
                     value={v.label}
                     onChange={(e) => {
-                      const next = [...editingProduct.variants];
-                      next[idx].label = e.target.value;
+                      const next = editingProduct.variants.map((item: any, i: number) =>
+                        i === idx ? { ...item, label: e.target.value } : item
+                      );
                       setEditingProduct({ ...editingProduct, variants: next });
                     }}
                     placeholder="যেমন: ৫০০ গ্রাম"
@@ -1605,10 +1750,13 @@ export function AdminPage() {
                   />
                   <input
                     type="number"
+                    min={1}
+                    required
                     value={v.price}
                     onChange={(e) => {
-                      const next = [...editingProduct.variants];
-                      next[idx].price = Number(e.target.value);
+                      const next = editingProduct.variants.map((item: any, i: number) =>
+                        i === idx ? { ...item, price: Number(e.target.value) } : item
+                      );
                       setEditingProduct({ ...editingProduct, variants: next });
                     }}
                     placeholder="বিক্রয় দাম"
@@ -1616,10 +1764,13 @@ export function AdminPage() {
                   />
                   <input
                     type="number"
+                    min={1}
+                    required
                     value={v.regular_price ?? v.price}
                     onChange={(e) => {
-                      const next = [...editingProduct.variants];
-                      next[idx].regular_price = Number(e.target.value);
+                      const next = editingProduct.variants.map((item: any, i: number) =>
+                        i === idx ? { ...item, regular_price: Number(e.target.value) } : item
+                      );
                       setEditingProduct({ ...editingProduct, variants: next });
                     }}
                     placeholder="আগের দাম"

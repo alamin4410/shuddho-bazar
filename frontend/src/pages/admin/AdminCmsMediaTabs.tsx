@@ -315,8 +315,9 @@ export function AdminCmsTab({
               ঢাকায় চার্জ (৳)
               <input
                 type="number"
+                min={0}
                 value={delivery.insideDhakaFee}
-                onChange={(e) => setDelivery({ ...delivery, insideDhakaFee: Number(e.target.value) })}
+                onChange={(e) => setDelivery({ ...delivery, insideDhakaFee: Math.max(0, Number(e.target.value) || 0) })}
                 className="mt-1 w-full rounded-xl border border-[#19674D]/55 bg-white px-3 py-2 text-sm"
               />
             </label>
@@ -324,8 +325,9 @@ export function AdminCmsTab({
               ঢাকার বাইরে (৳)
               <input
                 type="number"
+                min={0}
                 value={delivery.outsideDhakaFee}
-                onChange={(e) => setDelivery({ ...delivery, outsideDhakaFee: Number(e.target.value) })}
+                onChange={(e) => setDelivery({ ...delivery, outsideDhakaFee: Math.max(0, Number(e.target.value) || 0) })}
                 className="mt-1 w-full rounded-xl border border-[#19674D]/55 bg-white px-3 py-2 text-sm"
               />
             </label>
@@ -333,8 +335,9 @@ export function AdminCmsTab({
               ফ্রি লিমিট (৳)
               <input
                 type="number"
+                min={0}
                 value={delivery.freeShippingThreshold}
-                onChange={(e) => setDelivery({ ...delivery, freeShippingThreshold: Number(e.target.value) })}
+                onChange={(e) => setDelivery({ ...delivery, freeShippingThreshold: Math.max(0, Number(e.target.value) || 0) })}
                 className="mt-1 w-full rounded-xl border border-[#19674D]/55 bg-white px-3 py-2 text-sm"
               />
             </label>
@@ -528,6 +531,12 @@ export function AdminInboxReviewsTab() {
     void load();
   }, []);
 
+  useEffect(() => {
+    if (products.length > 0 && !products.some((p) => p.id === revProductId)) {
+      setRevProductId(products[0].id);
+    }
+  }, [products, revProductId]);
+
   const handleAddReview = async (e: React.FormEvent) => {
     e.preventDefault();
     try {
@@ -616,13 +625,19 @@ export function AdminInboxReviewsTab() {
               {messages.map((m) => (
                 <div key={m.id} className="rounded-xl border border-[#19674D]/45 bg-white p-3.5 space-y-1.5">
                   <div className="flex items-center justify-between gap-2">
-                    <span className="text-sm font-bold text-[#0D3326]">{m.name} ({m.phone})</span>
+                    <span className="text-sm font-bold text-[#0D3326]">
+                      {m.name} ({m.phone}{m.email ? ` • ${m.email}` : ""})
+                    </span>
                     <div className="flex items-center gap-1.5">
                       <button
                         type="button"
                         onClick={async () => {
-                          await adminApi.markInboxRead(m.id, !m.is_read);
-                          await load();
+                          try {
+                            await adminApi.markInboxRead(m.id, !m.is_read);
+                            await load();
+                          } catch (err: any) {
+                            toast.error(err.message || "আপডেট করা যায়নি");
+                          }
                         }}
                         className={`rounded-full px-2.5 py-0.5 text-[11px] font-bold ${
                           m.is_read ? "bg-gray-100 text-gray-600" : "bg-[#0D3B2C] text-white"
@@ -633,9 +648,13 @@ export function AdminInboxReviewsTab() {
                       <button
                         type="button"
                         onClick={async () => {
-                          await adminApi.deleteInbox(m.id);
-                          toast.success("বার্তা ডিলিট হয়েছে");
-                          await load();
+                          try {
+                            await adminApi.deleteInbox(m.id);
+                            toast.success("বার্তা ডিলিট হয়েছে");
+                            await load();
+                          } catch (err: any) {
+                            toast.error(err.message || "ডিলিট করা যায়নি");
+                          }
                         }}
                         className="text-red-600 hover:text-red-800"
                       >
@@ -664,9 +683,13 @@ export function AdminInboxReviewsTab() {
                   <button
                     type="button"
                     onClick={async () => {
-                      await adminApi.deleteReview(r.productId, r.id);
-                      toast.success("রিভিউ ডিলিট হয়েছে");
-                      await Promise.all([load(), refreshSiteData()]);
+                      try {
+                        await adminApi.deleteReview(r.productId, r.id);
+                        toast.success("রিভিউ ডিলিট হয়েছে");
+                        await Promise.all([load(), refreshSiteData()]);
+                      } catch (err: any) {
+                        toast.error(err.message || "রিভিউ ডিলিট করা যায়নি");
+                      }
                     }}
                     className="text-red-600 hover:text-red-800"
                   >

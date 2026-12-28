@@ -146,6 +146,39 @@ export function AccountPage() {
   );
 
   useEffect(() => {
+    const controller = new AbortController();
+    const activeOrders = orders.filter(
+      (o) => /^ORD-\d{4,}$/i.test(o.id) && o.status !== "ডেলিভারি সম্পন্ন" && o.status !== "বাতিল",
+    );
+    if (activeOrders.length === 0) return;
+
+    const syncAllActive = async () => {
+      await Promise.all(
+        activeOrders.slice(0, 10).map(async (ord) => {
+          const phoneForLookup = normalizeBdPhone(ord.customer?.phone || profile.phone);
+          if (!phoneForLookup) return;
+          try {
+            const res = await fetch(
+              `/api/orders/${encodeURIComponent(ord.id)}?phone=${encodeURIComponent(phoneForLookup)}`,
+              { signal: controller.signal },
+            );
+            const ct = res.headers.get("content-type") || "";
+            if (!ct.includes("application/json")) return;
+            const data = await res.json();
+            if (res.ok && !data?.offline && data && typeof data.id === "string") {
+              syncOrder(data as Order);
+            }
+          } catch {
+            // ignore offline/abort
+          }
+        }),
+      );
+    };
+    void syncAllActive();
+    return () => controller.abort();
+  }, [activeTab]);
+
+  useEffect(() => {
     if (activeTab !== "track") return;
     const trimmed = trackId.trim().toUpperCase();
     if (!/^ORD-\d{4,}$/.test(trimmed)) return;
@@ -394,9 +427,9 @@ export function AccountPage() {
           {/* 3 KPI Summary Cards */}
           <div className="grid grid-cols-1 gap-4 sm:grid-cols-3">
             <motion.div
-              initial={{ opacity: 0, y: 8 }}
-              animate={{ opacity: 1, y: 0 }}
-              transition={{ duration: 0.25 }}
+              initial={{ y: 6 }}
+              animate={{ y: 0 }}
+              transition={{ duration: 0.2 }}
               className="rounded-xl border border-[#19674D]/75 bg-mint-fine-grid p-4 shadow-sm"
             >
               <div className="flex items-center justify-between text-xs font-bold text-[#2A4D40]">
@@ -409,9 +442,9 @@ export function AccountPage() {
             </motion.div>
 
             <motion.div
-              initial={{ opacity: 0, y: 8 }}
-              animate={{ opacity: 1, y: 0 }}
-              transition={{ duration: 0.25, delay: 0.05 }}
+              initial={{ y: 6 }}
+              animate={{ y: 0 }}
+              transition={{ duration: 0.2 }}
               className="rounded-xl border border-[#19674D]/75 bg-mint-fine-grid p-4 shadow-sm"
             >
               <div className="flex items-center justify-between text-xs font-bold text-[#2A4D40]">
@@ -424,9 +457,9 @@ export function AccountPage() {
             </motion.div>
 
             <motion.div
-              initial={{ opacity: 0, y: 8 }}
-              animate={{ opacity: 1, y: 0 }}
-              transition={{ duration: 0.25, delay: 0.1 }}
+              initial={{ y: 6 }}
+              animate={{ y: 0 }}
+              transition={{ duration: 0.2 }}
               className="rounded-xl border border-[#19674D]/75 bg-mint-fine-grid p-4 shadow-sm"
             >
               <div className="flex items-center justify-between text-xs font-bold text-[#2A4D40]">
@@ -633,10 +666,10 @@ export function AccountPage() {
                           return (
                             <motion.div
                               key={st.step}
-                              initial={{ opacity: 0, y: 6 }}
-                              animate={{ opacity: 1, y: 0 }}
-                              transition={{ delay: idx * 0.06 }}
-                              className="relative flex flex-col gap-1.5 rounded-lg border border-[#19674D]/35 bg-white/70 p-3"
+                              initial={{ y: 4 }}
+                              animate={{ y: 0 }}
+                              transition={{ duration: 0.18 }}
+                              className="relative flex flex-col gap-1.5 rounded-lg border border-[#19674D]/35 bg-white/80 p-3"
                             >
                               <div className="flex items-center gap-2">
                                 <span

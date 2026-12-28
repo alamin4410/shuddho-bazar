@@ -790,4 +790,129 @@ describe("SQLite Integrity & Backend API", () => {
     assert.equal((await fetch(`${baseUrl}/api/admin/staff/${mod.id}`, { method: "DELETE", headers: adminHeaders })).status, 200);
     assert.equal((await fetch(`${baseUrl}/api/admin/staff/${cash.id}`, { method: "DELETE", headers: adminHeaders })).status, 200);
   });
+
+  it("handles edge cases: duplicate product ID, SVG upload block, negative delivery fee clamp, bad IDs, and phone formats", async () => {
+    const adminHeaders = { "Content-Type": "application/json", "X-Admin-Key": "test-admin-secret" };
+
+    // 1. Duplicate product ID -> 409
+    const dupProd = await fetch(`${baseUrl}/api/products`, {
+      method: "POST",
+      headers: adminHeaders,
+      body: JSON.stringify({ id: 1058, name: "ডুপ্লিকেট", price: 100 }),
+    });
+    assert.equal(dupProd.status, 409);
+
+    // 2. SVG upload blocked -> 400
+    const svgUpload = await fetch(`${baseUrl}/api/admin/upload`, {
+      method: "POST",
+      headers: adminHeaders,
+      body: JSON.stringify({ filename: "xss.svg", dataUrl: "data:image/svg+xml;base64,PHN2Zz48L3N2Zz4=" }),
+    });
+    assert.equal(svgUpload.status, 400);
+
+    // 3. Negative delivery fees clamped to >= 0
+    const negDelivery = await fetch(`${baseUrl}/api/admin/settings/delivery`, {
+      method: "PUT",
+      headers: adminHeaders,
+      body: JSON.stringify({
+        value: { insideDhakaFee: -50, outsideDhakaFee: -10, freeShippingThreshold: -500, bkashNumber: "01712-345678", nagadNumber: "01712-345678" },
+      }),
+    });
+    assert.equal(negDelivery.status, 200);
+    const delBody = await negDelivery.json();
+    assert.equal(delBody.settings.delivery.insideDhakaFee, 0);
+    assert.equal(delBody.settings.delivery.outsideDhakaFee, 0);
+    assert.equal(delBody.settings.delivery.freeShippingThreshold, 0);
+
+    // Restore standard delivery fees
+    await fetch(`${baseUrl}/api/admin/settings/delivery`, {
+      method: "PUT",
+      headers: adminHeaders,
+      body: JSON.stringify({
+        value: { insideDhakaFee: 60, outsideDhakaFee: 120, freeShippingThreshold: 1500, bkashNumber: "01712-345678", nagadNumber: "01712-345678" },
+      }),
+    });
+
+    // 4. Invalid contact/review IDs -> 400 / 404
+    assert.equal((await fetch(`${baseUrl}/api/contact/abc`, { method: "PATCH", headers: adminHeaders, body: JSON.stringify({ is_read: true }) })).status, 400);
+    assert.equal((await fetch(`${baseUrl}/api/products/1058/reviews/999999`, { method: "DELETE", headers: adminHeaders })).status, 404);
+
+    // 5. Invalid coupon or variant in order -> 400
+    const badCouponOrder = await fetch(`${baseUrl}/api/orders`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        coupon: "FAKECOUPON",
+        items: [{ productId: 1271, variantLabel: "১ কেজি", quantity: 1 }],
+        customer: { name: "টেস্ট", phone: "008801712345678", address: "ঢাকা", area: "dhaka", paymentMethod: "cod" },
+      }),
+    });
+    assert.equal(badCouponOrder.status, 400);
+
+    const badVariantOrder = await fetch(`${baseUrl}/api/orders`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        items: [{ productId: 1271, variantLabel: "১০ কেজি ফ্রি", quantity: 1 }],
+        customer: { name: "টেস্ট", phone: "1712345678", address: "ঢাকা", area: "dhaka", paymentMethod: "cod" },
+      }),
+    });
+    assert.equal(badVariantOrder.status, 400);
+
+    // 6. 00880 + 10-digit BD phone normalization succeeds
+    const intlOrder = await fetch(`${baseUrl}/api/orders`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        items: [{ productId: 1271, variantLabel: "১ কেজি", quantity: 1 }],
+        customer: { name: "ইন্টারন্যাশনাল ক্রেতা", phone: "008801712345678", address: "ঢাকা", area: "dhaka", paymentMethod: "cod" },
+      }),
+    });
+    assert.equal(intlOrder.status, 201);
+    const intlBody = await intlOrder.json();
+    assert.equal(intlBody.order.customer.phone, "01712345678");
+
+    // 7. PATCH /api/orders/:id updates timeline milestones
+    const shipRes = await fetch(`${baseUrl}/api/orders/${intlBody.id}`, {
+      method: "PATCH",
+      headers: adminHeaders,
+      body: JSON.stringify({ status: "পাঠানো হয়েছে", courier: "Pathao Courier", trackingCode: "PT-777" }),
+    });
+    assert.equal(shipRes.status, 200);
+    const shipped = await shipRes.json();
+    assert.equal(shipped.status, "পাঠানো হয়েছে");
+    assert.equal(shipped.timeline[2].done, true);
+
+    // 8. Last-active-admin demotion blocked (409), multi-admin role change allowed (200)
+    const loginRes = await fetch(`${baseUrl}/api/admin/login`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ username: "admin", password: "test-admin-secret" }),
+    }).then((r) => r.json());
+    const bearerHdr = { "Content-Type": "application/json", Authorization: `Bearer ${loginRes.token}` };
+
+    const demoteLast = await fetch(`${baseUrl}/api/admin/staff/${loginRes.user.id}`, {
+      method: "PATCH",
+      headers: bearerHdr,
+      body: JSON.stringify({ role: "manager" }),
+    });
+    assert.equal(demoteLast.status, 409);
+
+    const secondAdmin = await fetch(`${baseUrl}/api/admin/staff`, {
+      method: "POST",
+      headers: bearerHdr,
+      body: JSON.stringify({ username: "admin_two", fullName: "Second Admin", role: "admin", password: "admin2pass" }),
+    }).then((r) => r.json());
+    assert.equal(secondAdmin.role, "admin");
+
+    const demoteSecond = await fetch(`${baseUrl}/api/admin/staff/${secondAdmin.id}`, {
+      method: "PATCH",
+      headers: bearerHdr,
+      body: JSON.stringify({ role: "cashier" }),
+    });
+    assert.equal(demoteSecond.status, 200);
+    assert.equal((await demoteSecond.json()).role, "cashier");
+
+    await fetch(`${baseUrl}/api/admin/staff/${secondAdmin.id}`, { method: "DELETE", headers: bearerHdr });
+  });
 });

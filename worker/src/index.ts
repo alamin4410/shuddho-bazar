@@ -154,8 +154,25 @@ async function verifyPassword(password: string, salt: string, expectedHash: stri
   }
 }
 
+const BENGALI_TO_ASCII: Record<string, string> = {
+  "০": "0",
+  "১": "1",
+  "২": "2",
+  "৩": "3",
+  "৪": "4",
+  "৫": "5",
+  "৬": "6",
+  "৭": "7",
+  "৮": "8",
+  "৯": "9",
+};
+
+function toAsciiDigits(raw: unknown): string {
+  return String(raw ?? "").replace(/[০-৯]/g, (ch) => BENGALI_TO_ASCII[ch] ?? ch);
+}
+
 function normalizeBdPhone(raw: unknown): string {
-  const digits = String(raw ?? "").replace(/\D/g, "");
+  const digits = toAsciiDigits(raw).replace(/\D/g, "");
   if (digits.startsWith("880") && digits.length === 13) return `0${digits.slice(3)}`;
   if (digits.startsWith("00880") && digits.length === 15) return `0${digits.slice(5)}`;
   if (digits.length === 10 && digits.startsWith("1")) return `0${digits}`;
@@ -420,6 +437,33 @@ export default {
         const { results: allImgs } = await db.prepare("SELECT product_id, url FROM images ORDER BY sort_order ASC, id ASC").all<any>();
         const { results: allRevs } = await db.prepare("SELECT id, product_id, author, location, review_date AS date, comment, rating, verified FROM reviews ORDER BY id ASC").all<any>();
 
+        const varsMap = new Map<number, any[]>();
+        for (const v of allVars || []) {
+          let list = varsMap.get(v.product_id);
+          if (!list) { list = []; varsMap.set(v.product_id, list); }
+          list.push({ label: v.label, price: v.price, regular_price: v.regular_price });
+        }
+        const imgsMap = new Map<number, string[]>();
+        for (const im of allImgs || []) {
+          let list = imgsMap.get(im.product_id);
+          if (!list) { list = []; imgsMap.set(im.product_id, list); }
+          list.push(im.url);
+        }
+        const revsMap = new Map<number, any[]>();
+        for (const rv of allRevs || []) {
+          let list = revsMap.get(rv.product_id);
+          if (!list) { list = []; revsMap.set(rv.product_id, list); }
+          list.push({
+            id: rv.id,
+            author: rv.author,
+            location: rv.location,
+            date: rv.date,
+            comment: rv.comment,
+            rating: rv.rating,
+            verified: Boolean(rv.verified),
+          });
+        }
+
         let filtered = rows || [];
         if (category && category !== "all") filtered = filtered.filter((r) => r.category_slug === category);
         if (q) filtered = filtered.filter((r) => `${r.name} ${r.origin} ${r.category_name} ${r.category_slug}`.toLowerCase().includes(q));
@@ -432,9 +476,9 @@ export default {
           is_hero: Boolean(r.is_hero),
           categories: r.category_name ? [r.category_name] : [],
           category_slugs: r.category_slug ? [r.category_slug] : [],
-          variants: (allVars || []).filter((v) => v.product_id === r.id).map(({ label, price, regular_price }) => ({ label, price, regular_price })),
-          images: (allImgs || []).filter((im) => im.product_id === r.id).map((im) => im.url),
-          reviews: (allRevs || []).filter((rv) => rv.product_id === r.id).map((rv) => ({ ...rv, verified: Boolean(rv.verified) })),
+          variants: varsMap.get(r.id) || [],
+          images: imgsMap.get(r.id) || [],
+          reviews: revsMap.get(r.id) || [],
         }));
         return json({ count: products.length, products });
       }
@@ -451,54 +495,86 @@ export default {
         const onSale = reg > price ? 1 : 0;
         const disc = onSale ? Math.round(((reg - price) / reg) * 100) : 0;
         const maxRow = await db.prepare("SELECT COALESCE(MAX(id), 1300) AS m FROM products").first<{ m: number }>();
-        const newId = Number(b.id) > 0 ? Number(b.id) : (maxRow?.m || 1300) + 1;
+        const reqId = Number(b.id);
+        if (Number.isInteger(reqId) && reqId > 0) {
+          const dup = await db.prepare("SELECT id FROM products WHERE id = ?").bind(reqId).first();
+          if (dup) return json({ error: "এই প্রোডাক্ট ID আগে থেকেই ব্যবহৃত হচ্ছে।" }, 409);
+        }
+        const newId = Number.isInteger(reqId) && reqId > 0 ? reqId : (maxRow?.m || 1300) + 1;
+        const cleanSlug = String(b.slug || "").trim() || name.toLowerCase().replace(/\s+/g, "-").replace(/[^\p{L}\p{N}-]+/gu, "") || `product-${newId}`;
         const catSlug = String(b.category_slug || "wellness").trim();
         const catName = String(b.category_name || catSlug).trim();
-        const thumb = String(b.thumbnail || "/images/hd/ghee-hd-1.jpg").trim();
-        const defVar = String(b.default_variant || "৫০০ গ্রাম").trim();
+        const thumb = String(b.thumbnail || "/images/hd/ghee-hd-1.jpg").trim() || "/images/hd/ghee-hd-1.jpg";
+        const defVar = String(b.default_variant || "৫০০ গ্রাম").trim() || "৫০০ গ্রাম";
 
         await db.prepare(
           `INSERT INTO products (id, name, slug, price, regular_price, on_sale, discount_percent, category_slug, category_name, thumbnail, rating, review_count, in_stock, origin, default_variant, short_description, description, is_bestseller, is_hero)
            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 4.9, 0, ?, ?, ?, ?, ?, ?, ?)`,
         )
           .bind(
-            newId, name, `product-${newId}`, price, reg, onSale, disc, catSlug, catName, thumb,
-            b.in_stock === false ? 0 : 1, String(b.origin || "বাংলাদেশ"), defVar,
+            newId, name, cleanSlug, price, reg, onSale, disc, catSlug, catName, thumb,
+            b.in_stock === false || b.in_stock === 0 ? 0 : 1, String(b.origin || "বাংলাদেশ"), defVar,
             String(b.short_description || ""), String(b.description || ""),
             b.is_bestseller ? 1 : 0, b.is_hero ? 1 : 0,
           )
           .run();
 
         const variants = Array.isArray(b.variants) && b.variants.length > 0 ? b.variants : [{ label: defVar, price, regular_price: reg }];
+        const savedVariants: any[] = [];
         for (const v of variants) {
           const vp = Math.max(1, Math.round(Number(v.price) || price));
+          const vr = Math.max(vp, Math.round(Number(v.regular_price) || vp));
+          const vl = String(v.label || defVar).trim() || defVar;
           await db.prepare("INSERT INTO product_variants (product_id, label, price, regular_price) VALUES (?, ?, ?, ?)")
-            .bind(newId, String(v.label || defVar), vp, Math.max(vp, Math.round(Number(v.regular_price) || vp)))
-            .run();
+            .bind(newId, vl, vp, vr).run();
+          savedVariants.push({ label: vl, price: vp, regular_price: vr });
         }
-        const images = Array.isArray(b.images) && b.images.length > 0 ? b.images : [thumb];
+        const images = (Array.isArray(b.images) && b.images.length > 0 ? b.images : [thumb])
+          .filter((u: unknown) => typeof u === "string" && u.trim() !== "")
+          .map((u: string) => u.trim());
         for (let i = 0; i < images.length; i++) {
-          await db.prepare("INSERT INTO images (product_id, url, sort_order) VALUES (?, ?, ?)").bind(newId, String(images[i]), i).run();
+          await db.prepare("INSERT INTO images (product_id, url, sort_order) VALUES (?, ?, ?)").bind(newId, images[i], i).run();
         }
-        return json({ ok: true, id: newId }, 201);
+        const created = await db.prepare("SELECT * FROM products WHERE id = ?").bind(newId).first<any>();
+        return json({
+          ...created,
+          on_sale: Boolean(created.on_sale),
+          in_stock: Boolean(created.in_stock),
+          is_bestseller: Boolean(created.is_bestseller),
+          is_hero: Boolean(created.is_hero),
+          categories: [created.category_name],
+          category_slugs: [created.category_slug],
+          variants: savedVariants,
+          images,
+          reviews: [],
+        }, 201);
       }
 
       // Product reviews POST (public)
       const revPostMatch = pathname.match(/^\/api\/products\/(\d+)\/reviews$/);
       if (revPostMatch && method === "POST") {
         const pid = Number(revPostMatch[1]);
+        const productExists = await db.prepare("SELECT id FROM products WHERE id = ?").bind(pid).first();
+        if (!productExists) return json({ error: "Product not found" }, 404);
         const b: any = await request.json().catch(() => ({}));
         const author = String(b.author ?? "").trim();
         const location = String(b.location ?? "ঢাকা").trim().slice(0, 80) || "ঢাকা";
         const comment = String(b.comment ?? "").trim();
         const rating = Math.min(5, Math.max(1, Math.round(Number(b.rating) || 5)));
-        if (!author || !comment) return json({ error: "নাম ও মন্তব্য আবশ্যক।" }, 400);
+        if (!author || author.length > 100) return json({ error: "অনুগ্রহ করে আপনার নাম লিখুন (সর্বোচ্চ ১০০ অক্ষর)।" }, 400);
+        if (!comment || comment.length > 1000) return json({ error: "অনুগ্রহ করে আপনার মন্তব্য লিখুন (সর্বোচ্চ ১০০০ অক্ষর)।" }, 400);
         const date = new Date().toLocaleDateString("bn-BD", { day: "numeric", month: "long", year: "numeric" });
         await db.prepare("INSERT INTO reviews (product_id, author, location, review_date, comment, rating, verified) VALUES (?, ?, ?, ?, ?, ?, 1)")
           .bind(pid, author, location, date, comment, rating).run();
         const stats = await db.prepare("SELECT COUNT(*) AS cnt, COALESCE(AVG(rating), 4.8) AS avg FROM reviews WHERE product_id = ?").bind(pid).first<{ cnt: number; avg: number }>();
-        await db.prepare("UPDATE products SET review_count = ?, rating = ? WHERE id = ?").bind(stats?.cnt || 1, Number((stats?.avg || 5).toFixed(1)), pid).run();
-        return json({ ok: true }, 201);
+        const roundedAvg = Number((stats?.avg || 5).toFixed(1));
+        await db.prepare("UPDATE products SET review_count = ?, rating = ? WHERE id = ?").bind(stats?.cnt || 1, roundedAvg, pid).run();
+        return json({
+          ok: true,
+          review: { author, location, date, comment, rating, verified: true },
+          rating: roundedAvg,
+          review_count: stats?.cnt || 1,
+        }, 201);
       }
 
       // Product review DELETE (reviews:write -> admin, manager, moderator)
@@ -508,7 +584,8 @@ export default {
         if (auth.error) return auth.error;
         const pid = Number(revDelMatch[1]);
         const rid = Number(revDelMatch[2]);
-        await db.prepare("DELETE FROM reviews WHERE id = ? AND product_id = ?").bind(rid, pid).run();
+        const delRes = await db.prepare("DELETE FROM reviews WHERE id = ? AND product_id = ?").bind(rid, pid).run();
+        if (!delRes.meta.changes) return json({ error: "Review not found" }, 404);
         const stats = await db.prepare("SELECT COUNT(*) AS cnt, COALESCE(AVG(rating), 4.8) AS avg FROM reviews WHERE product_id = ?").bind(pid).first<{ cnt: number; avg: number }>();
         await db.prepare("UPDATE products SET review_count = ?, rating = ? WHERE id = ?").bind(stats?.cnt || 0, Number((stats?.avg || 4.8).toFixed(1)), pid).run();
         return json({ ok: true });
@@ -561,14 +638,19 @@ export default {
           return json({ ok: true });
         }
         if (method === "PUT") {
+          const nextName = String(b.name ?? existing.name).trim();
           const price = Math.round(Number(b.price ?? existing.price));
-          const reg = Math.max(price, Math.round(Number(b.regular_price ?? existing.regular_price)));
+          if (!nextName || !Number.isFinite(price) || price <= 0) {
+            return json({ error: "সঠিক নাম ও মূল্য দিন।" }, 400);
+          }
+          const rawReg = Math.round(Number(b.regular_price ?? existing.regular_price));
+          const reg = Number.isFinite(rawReg) && rawReg >= price ? rawReg : price;
           const onSale = reg > price ? 1 : 0;
           const disc = onSale ? Math.round(((reg - price) / reg) * 100) : 0;
           await db.prepare(
             `UPDATE products SET name=?, price=?, regular_price=?, on_sale=?, discount_percent=?, category_slug=?, category_name=?, thumbnail=?, in_stock=?, origin=?, default_variant=?, short_description=?, description=?, is_bestseller=?, is_hero=? WHERE id=?`,
           ).bind(
-            String(b.name ?? existing.name), price, reg, onSale, disc,
+            nextName, price, reg, onSale, disc,
             String(b.category_slug ?? existing.category_slug), String(b.category_name ?? existing.category_name),
             String(b.thumbnail ?? existing.thumbnail), b.in_stock === undefined ? existing.in_stock : b.in_stock ? 1 : 0,
             String(b.origin ?? existing.origin), String(b.default_variant ?? existing.default_variant),
@@ -577,18 +659,21 @@ export default {
             b.is_hero === undefined ? existing.is_hero : b.is_hero ? 1 : 0,
             pid,
           ).run();
-          if (Array.isArray(b.variants)) {
+          if (Array.isArray(b.variants) && b.variants.length > 0) {
             await db.prepare("DELETE FROM product_variants WHERE product_id = ?").bind(pid).run();
             for (const v of b.variants) {
               const vp = Math.max(1, Math.round(Number(v.price) || price));
               await db.prepare("INSERT INTO product_variants (product_id, label, price, regular_price) VALUES (?, ?, ?, ?)")
-                .bind(pid, String(v.label), vp, Math.max(vp, Math.round(Number(v.regular_price) || vp))).run();
+                .bind(pid, String(v.label || existing.default_variant).trim(), vp, Math.max(vp, Math.round(Number(v.regular_price) || vp))).run();
             }
           }
           if (Array.isArray(b.images)) {
-            await db.prepare("DELETE FROM images WHERE product_id = ?").bind(pid).run();
-            for (let i = 0; i < b.images.length; i++) {
-              await db.prepare("INSERT INTO images (product_id, url, sort_order) VALUES (?, ?, ?)").bind(pid, String(b.images[i]), i).run();
+            const cleanImgs = b.images.filter((u: unknown) => typeof u === "string" && u.trim() !== "");
+            if (cleanImgs.length > 0) {
+              await db.prepare("DELETE FROM images WHERE product_id = ?").bind(pid).run();
+              for (let i = 0; i < cleanImgs.length; i++) {
+                await db.prepare("INSERT INTO images (product_id, url, sort_order) VALUES (?, ?, ?)").bind(pid, cleanImgs[i].trim(), i).run();
+              }
             }
           }
           return json({ ok: true });
@@ -601,52 +686,144 @@ export default {
         if (auth.error) return auth.error;
         const { results: orders } = await db.prepare("SELECT * FROM orders ORDER BY created_at DESC, id DESC").all<any>();
         const { results: items } = await db.prepare("SELECT * FROM order_items").all<any>();
-        return json((orders || []).map((o) => formatOrder(o, (items || []).filter((it) => it.order_id === o.id))));
+        const itemsByOrder = new Map<string, any[]>();
+        for (const it of items || []) {
+          let list = itemsByOrder.get(it.order_id);
+          if (!list) { list = []; itemsByOrder.set(it.order_id, list); }
+          list.push(it);
+        }
+        return json((orders || []).map((o) => formatOrder(o, itemsByOrder.get(o.id) || [])));
       }
 
       if (pathname === "/api/orders" && method === "POST") {
         const b: any = await request.json().catch(() => ({}));
         const items = Array.isArray(b.items) ? b.items : [];
-        const c = b.customer || {};
-        const phone = normalizeBdPhone(c.phone);
-        if (!c.name || !isValidBdPhone(phone) || !c.address || items.length === 0) {
-          return json({ error: "সঠিক নাম, মোবাইল নম্বর, ঠিকানা ও পণ্য দিন।" }, 400);
+        const c = b.customer;
+        if (!c || typeof c !== "object") {
+          return json({ error: "Customer details are required" }, 400);
         }
+        const customerName = String(c.name ?? "").trim();
+        const phone = normalizeBdPhone(c.phone ?? "");
+        const customerEmail = String(c.email ?? "").trim();
+        const customerAddress = String(c.address ?? "").trim();
+        const division = String(c.division ?? "").trim();
+        const district = String(c.district ?? "").trim();
+        const upazila = String(c.upazila ?? "").trim();
+        const unionName = String(c.union ?? "").trim();
+        const area = c.area === undefined ? "dhaka" : String(c.area).trim();
+        const paymentMethod = c.paymentMethod === undefined ? "cod" : String(c.paymentMethod).trim();
+        const paymentNumber = String(c.paymentNumber ?? "").trim();
+        const paymentTrxId = String(c.paymentTrxId ?? "").trim();
+        const customerNote = String(c.note ?? "").trim();
+
+        if (!customerName || customerName.length > 120) {
+          return json({ error: "Valid customer name is required" }, 400);
+        }
+        if (!isValidBdPhone(phone)) {
+          return json({ error: "Valid Bangladeshi mobile number (01XXXXXXXXX) is required" }, 400);
+        }
+        if (customerEmail && (customerEmail.length > 160 || !isValidEmail(customerEmail))) {
+          return json({ error: "Invalid email address" }, 400);
+        }
+        if (!customerAddress || customerAddress.length > 500) {
+          return json({ error: "Valid delivery address is required" }, 400);
+        }
+        if (division.length > 100 || district.length > 100 || upazila.length > 100 || unionName.length > 100) {
+          return json({ error: "Location field exceeds maximum length (100 characters)" }, 400);
+        }
+        if (customerNote.length > 500) {
+          return json({ error: "Order note must be 500 characters or fewer" }, 400);
+        }
+        if (area !== "dhaka" && area !== "outside") {
+          return json({ error: "Invalid delivery area" }, 400);
+        }
+        if (!["cod", "bkash", "nagad", "card"].includes(paymentMethod)) {
+          return json({ error: "Invalid payment method" }, 400);
+        }
+        if (paymentMethod !== "cod") {
+          if (paymentMethod === "card") {
+            if (paymentNumber.length < 4 || paymentNumber.length > 64) {
+              return json({ error: "Valid payment reference (4-64 characters) is required" }, 400);
+            }
+          } else if (!isValidBdPhone(paymentNumber)) {
+            return json({ error: "Valid payment mobile number is required" }, 400);
+          }
+          if (paymentTrxId.length < 6 || paymentTrxId.length > 64) {
+            return json({ error: "Transaction ID must be between 6 and 64 characters" }, 400);
+          }
+        }
+        if (items.length === 0) {
+          return json({ error: "Order must contain at least one item" }, 400);
+        }
+
         let subtotal = 0;
         const resolvedItems: any[] = [];
         for (const it of items) {
-          const p = await db.prepare("SELECT * FROM products WHERE id = ?").bind(Number(it.productId)).first<any>();
-          if (!p || p.in_stock !== 1) return json({ error: "পণ্য পাওয়া যায়নি বা স্টক নেই।" }, 400);
-          const v = await db.prepare("SELECT price FROM product_variants WHERE product_id = ? AND label = ?").bind(p.id, String(it.variantLabel || p.default_variant)).first<{ price: number }>();
-          const unitPrice = v?.price ?? p.price;
-          const qty = Math.max(1, Math.min(999, Math.round(Number(it.quantity) || 1)));
+          const pid = Number(it?.productId);
+          const qty = Number(it?.quantity);
+          if (!Number.isInteger(pid) || pid <= 0) {
+            return json({ error: "Invalid product ID in order items" }, 400);
+          }
+          if (!Number.isInteger(qty) || qty < 1 || qty > 999) {
+            return json({ error: "Item quantity must be a positive integer" }, 400);
+          }
+          const p = await db.prepare("SELECT * FROM products WHERE id = ?").bind(pid).first<any>();
+          if (!p) return json({ error: `Product ${pid} does not exist` }, 400);
+          if (p.in_stock !== 1) return json({ error: `Product "${p.name}" is out of stock` }, 400);
+
+          const { results: variants } = await db
+            .prepare("SELECT label, price FROM product_variants WHERE product_id = ?")
+            .bind(p.id)
+            .all<{ label: string; price: number }>();
+          const requestedVariant = String(it?.variantLabel ?? "").trim();
+          let resolvedVariant = requestedVariant || p.default_variant;
+          let unitPrice = p.price;
+          if (variants && variants.length > 0) {
+            const matched = variants.find((v) => v.label === resolvedVariant);
+            if (matched) {
+              unitPrice = matched.price;
+            } else if (requestedVariant && requestedVariant !== p.default_variant) {
+              return json({ error: `Invalid variant "${requestedVariant}" for product ${p.name}` }, 400);
+            } else {
+              const defVar = variants.find((v) => v.label === p.default_variant);
+              if (defVar) unitPrice = defVar.price;
+              resolvedVariant = p.default_variant;
+            }
+          }
           subtotal += unitPrice * qty;
-          resolvedItems.push({ productId: p.id, name: p.name, variantLabel: String(it.variantLabel || p.default_variant), quantity: qty, unitPrice, thumbnail: p.thumbnail });
+          resolvedItems.push({ productId: p.id, name: p.name, variantLabel: resolvedVariant, quantity: qty, unitPrice, thumbnail: p.thumbnail || "" });
         }
+
         let discount = 0;
         let couponRow: any = null;
-        if (b.coupon) {
-          couponRow = await db.prepare("SELECT * FROM coupons WHERE code = ? AND active = 1").bind(String(b.coupon).trim().toUpperCase()).first();
-          if (couponRow?.type === "percent") discount = Math.round(subtotal * (Number(couponRow.value) / 100));
+        if (b.coupon !== undefined && b.coupon !== null && String(b.coupon).trim() !== "") {
+          const code = String(b.coupon).trim().toUpperCase();
+          couponRow = await db.prepare("SELECT * FROM coupons WHERE code = ? AND active = 1").bind(code).first();
+          if (!couponRow) {
+            return json({ error: "Invalid or inactive coupon code" }, 400);
+          }
+          if (couponRow.type === "percent") {
+            const pct = Math.min(100, Math.max(0, Number(couponRow.value) || 0));
+            discount = Math.round(subtotal * (pct / 100));
+          }
         }
+
         const settings = await getSettings(db);
         const del = settings.delivery || DEFAULT_SETTINGS.delivery;
         const net = Math.max(0, subtotal - discount);
-        const area = c.area === "outside" ? "outside" : "dhaka";
         const shipping = couponRow?.type === "free_shipping" || net >= Number(del.freeShippingThreshold ?? 1500) ? 0 : area === "outside" ? Number(del.outsideDhakaFee ?? 120) : Number(del.insideDhakaFee ?? 60);
-        const total = net + shipping;
+        const total = Math.max(0, net + shipping);
 
-        const { results: existingIds } = await db.prepare("SELECT id FROM orders WHERE id LIKE 'ORD-%'").all<{ id: string }>();
-        let maxNum = 1042;
-        for (const r of existingIds || []) {
-          const m = /^ORD-(\d+)$/.exec(r.id);
-          if (m) maxNum = Math.max(maxNum, Number(m[1]));
-        }
+        const maxRow = await db
+          .prepare("SELECT MAX(CAST(SUBSTR(id, 5) AS INTEGER)) AS maxId FROM orders WHERE id GLOB 'ORD-[0-9]*'")
+          .first<{ maxId: number | null }>();
+        const maxNum = Math.max(1042, Number(maxRow?.maxId) || 1042);
         const nextNum = maxNum + 1;
         const orderId = `ORD-${nextNum}`;
         const dateText = new Date().toLocaleDateString("bn-BD", { day: "numeric", month: "long", year: "numeric" });
+        const nowTime = new Date().toLocaleTimeString("bn-BD", { hour: "2-digit", minute: "2-digit" });
         const timeline = JSON.stringify([
-          { step: "অর্ডার গৃহীত", time: dateText, detail: "আপনার অর্ডার সফলভাবে গ্রহণ করা হয়েছে", done: true },
+          { step: "অর্ডার গৃহীত", time: `${dateText}, ${nowTime}`, detail: "আপনার অর্ডার সফলভাবে গ্রহণ করা হয়েছে", done: true },
           { step: "প্রস্তুত হচ্ছে", time: "চলমান", detail: "মান যাচাই ও নিরাপদ প্যাকেজিং প্রক্রিয়াধীন", done: false },
           { step: "কুরিয়ারে হস্তান্তর", time: "অপেক্ষমান", detail: "Steadfast Express-এ হস্তান্তরের জন্য প্রস্তুত", done: false },
           { step: "ডেলিভারি সম্পন্ন", time: "অপেক্ষমান", detail: "আপনার ঠিকানায় পৌঁছে দেওয়া হবে", done: false },
@@ -657,10 +834,12 @@ export default {
            VALUES (?, ?, 'প্রক্রিয়াধীন', ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'Steadfast Express', ?, ?, ?, ?)`,
         ).bind(
           orderId, dateText, subtotal, discount, shipping, total, couponRow?.code || null,
-          String(c.name).trim(), phone, String(c.email || ""), String(c.address).trim(),
-          String(c.division || ""), String(c.district || ""), String(c.upazila || ""), String(c.union || ""),
-          area, String(c.paymentMethod || "cod"), String(c.paymentNumber || ""), String(c.paymentTrxId || ""),
-          `SF-BD-${894200 + nextNum}`, area === "dhaka" ? "২৪–৪৮ ঘণ্টা" : "২–৪ কর্মদিবস", timeline, String(c.note || ""),
+          customerName, phone, customerEmail, customerAddress,
+          division, district, upazila, unionName,
+          area, paymentMethod,
+          paymentMethod !== "cod" ? (paymentMethod === "card" ? paymentNumber : normalizeBdPhone(paymentNumber)) : "",
+          paymentMethod !== "cod" ? paymentTrxId : "",
+          `SF-BD-${894200 + nextNum}`, area === "dhaka" ? "২৪–৪৮ ঘণ্টা (ঢাকার ভেতরে)" : "২–৪ কর্মদিবস (ঢাকার বাইরে)", timeline, customerNote,
         ).run();
 
         for (const it of resolvedItems) {
@@ -692,12 +871,42 @@ export default {
         const order = await db.prepare("SELECT * FROM orders WHERE UPPER(id) = UPPER(?)").bind(ordMatch[1]).first<any>();
         if (!order) return json({ error: "Order not found" }, 404);
         const b: any = await request.json().catch(() => ({}));
-        const nextStatus = b.status || order.status;
-        const nextCourier = b.courier ?? order.courier;
-        const nextTracking = b.trackingCode ?? order.tracking_code;
-        const nextEta = b.estimatedDelivery ?? order.estimated_delivery;
-        await db.prepare("UPDATE orders SET status=?, courier=?, tracking_code=?, estimated_delivery=? WHERE id=?")
-          .bind(nextStatus, nextCourier, nextTracking, nextEta, order.id).run();
+        const validStatuses = new Set(["প্রক্রিয়াধীন", "পাঠানো হয়েছে", "ডেলিভারি সম্পন্ন", "বাতিল"]);
+        const nextStatus = b.status && validStatuses.has(b.status) ? b.status : order.status;
+        const nextCourier = b.courier !== undefined ? String(b.courier).trim().slice(0, 80) : order.courier;
+        const nextTracking = b.trackingCode !== undefined ? String(b.trackingCode).trim().slice(0, 80) : order.tracking_code;
+        const nextEta = b.estimatedDelivery !== undefined ? String(b.estimatedDelivery).trim().slice(0, 100) : order.estimated_delivery;
+        const nowTime = new Date().toLocaleTimeString("bn-BD", { hour: "2-digit", minute: "2-digit" });
+        const dateText = order.order_date;
+        let timeline: any[] = [];
+        try {
+          timeline = JSON.parse(order.timeline || "[]");
+        } catch {
+          timeline = [];
+        }
+        if (!Array.isArray(timeline) || timeline.length < 4) {
+          timeline = [
+            { step: "অর্ডার গৃহীত", time: dateText, detail: "আপনার অর্ডার সফলভাবে গ্রহণ করা হয়েছে", done: true },
+            { step: "প্রস্তুত হচ্ছে", time: "চলমান", detail: "মান যাচাই ও নিরাপদ প্যাকেজিং প্রক্রিয়াধীন", done: false },
+            { step: "কুরিয়ারে হস্তান্তর", time: "অপেক্ষমান", detail: `${nextCourier || "Steadfast Express"}-এ হস্তান্তরের জন্য প্রস্তুত`, done: false },
+            { step: "ডেলিভারি সম্পন্ন", time: "অপেক্ষমান", detail: "আপনার ঠিকানায় পৌঁছে দেওয়া হবে", done: false },
+          ];
+        }
+        if (nextStatus === "পাঠানো হয়েছে") {
+          timeline[0].done = true;
+          timeline[1].done = true;
+          timeline[1].time = timeline[1].time === "চলমান" ? `${dateText}, ${nowTime}` : timeline[1].time;
+          timeline[2].done = true;
+          timeline[2].time = `${dateText}, ${nowTime}`;
+          timeline[2].detail = `${nextCourier || "Steadfast Express"}-এ হস্তান্তর করা হয়েছে`;
+        } else if (nextStatus === "ডেলিভারি সম্পন্ন") {
+          timeline.forEach((t) => {
+            t.done = true;
+            if (t.time === "অপেক্ষমান" || t.time === "চলমান") t.time = `${dateText}, ${nowTime}`;
+          });
+        }
+        await db.prepare("UPDATE orders SET status=?, courier=?, tracking_code=?, estimated_delivery=?, timeline=? WHERE id=?")
+          .bind(nextStatus, nextCourier, nextTracking, nextEta, JSON.stringify(timeline), order.id).run();
         const updated = await db.prepare("SELECT * FROM orders WHERE id = ?").bind(order.id).first();
         const { results: items } = await db.prepare("SELECT * FROM order_items WHERE order_id = ?").bind(order.id).all();
         return json(formatOrder(updated, items || []));
@@ -721,9 +930,18 @@ export default {
       // Contact
       if (pathname === "/api/contact" && method === "POST") {
         const b: any = await request.json().catch(() => ({}));
-        if (!b.name || !isValidBdPhone(b.phone) || !b.message) return json({ error: "সঠিক নাম, ফোন ও বার্তা দিন।" }, 400);
+        const name = String(b.name ?? "").trim();
+        const phone = normalizeBdPhone(b.phone ?? "");
+        const email = String(b.email ?? "").trim();
+        const subject = String(b.subject ?? "সাধারণ জিজ্ঞাসা").trim() || "সাধারণ জিজ্ঞাসা";
+        const message = String(b.message ?? "").trim();
+        if (!name || name.length > 120) return json({ error: "অনুগ্রহ করে আপনার নাম লিখুন (সর্বোচ্চ ১২০ অক্ষর)।" }, 400);
+        if (!isValidBdPhone(phone)) return json({ error: "অনুগ্রহ করে সঠিক ১১ সংখ্যার মোবাইল নম্বর লিখুন (01XXXXXXXXX)।" }, 400);
+        if (email && !isValidEmail(email)) return json({ error: "অনুগ্রহ করে সঠিক ইমেইল ঠিকানা লিখুন।" }, 400);
+        if (subject.length > 200) return json({ error: "বিষয় সর্বোচ্চ ২০০ অক্ষরের মধ্যে হতে হবে।" }, 400);
+        if (!message || message.length > 2000) return json({ error: "অনুগ্রহ করে বার্তা লিখুন (সর্বোচ্চ ২০০০ অক্ষর)।" }, 400);
         const res = await db.prepare("INSERT INTO contact_messages (name, phone, email, subject, message) VALUES (?, ?, ?, ?, ?)")
-          .bind(String(b.name), normalizeBdPhone(b.phone), String(b.email || ""), String(b.subject || "সাধারণ জিজ্ঞাসা"), String(b.message)).run();
+          .bind(name, phone, email, subject, message).run();
         return json({ ok: true, id: res.meta.last_row_id }, 201);
       }
       if (pathname === "/api/contact" && method === "GET") {
@@ -739,11 +957,13 @@ export default {
         const cid = Number(contactMatch[1]);
         if (method === "PATCH") {
           const b: any = await request.json().catch(() => ({}));
-          await db.prepare("UPDATE contact_messages SET is_read = ? WHERE id = ?").bind(b.is_read ? 1 : 0, cid).run();
+          const up = await db.prepare("UPDATE contact_messages SET is_read = ? WHERE id = ?").bind(b.is_read ? 1 : 0, cid).run();
+          if (!up.meta.changes) return json({ error: "Message not found" }, 404);
           return json({ ok: true, id: cid, is_read: Boolean(b.is_read) });
         }
         if (method === "DELETE") {
-          await db.prepare("DELETE FROM contact_messages WHERE id = ?").bind(cid).run();
+          const del = await db.prepare("DELETE FROM contact_messages WHERE id = ?").bind(cid).run();
+          if (!del.meta.changes) return json({ error: "Message not found" }, 404);
           return json({ ok: true });
         }
       }
@@ -965,8 +1185,19 @@ export default {
       if (setMatch && method === "PUT") {
         const auth = await requirePerm(request, env, "settings:write");
         if (auth.error) return auth.error;
+        const allowedKeys = new Set(["brand", "hero", "trustBadges", "promo", "delivery", "about"]);
+        if (!allowedKeys.has(setMatch[1])) return json({ error: "Invalid settings key" }, 400);
         const b: any = await request.json().catch(() => ({}));
-        const val = b?.value ?? b;
+        let val = b?.value ?? b;
+        if (!val || typeof val !== "object") return json({ error: "Settings payload must be an object or array" }, 400);
+        if (setMatch[1] === "delivery" && !Array.isArray(val)) {
+          val = {
+            ...val,
+            insideDhakaFee: Math.max(0, Math.round(Number(val.insideDhakaFee ?? 60) || 0)),
+            outsideDhakaFee: Math.max(0, Math.round(Number(val.outsideDhakaFee ?? 120) || 0)),
+            freeShippingThreshold: Math.max(0, Math.round(Number(val.freeShippingThreshold ?? 1500) || 0)),
+          };
+        }
         await db.prepare("INSERT INTO site_settings (key, value_json, updated_at) VALUES (?, ?, datetime('now')) ON CONFLICT(key) DO UPDATE SET value_json=excluded.value_json, updated_at=datetime('now')")
           .bind(setMatch[1], JSON.stringify(val)).run();
         return json({ ok: true, settings: await getSettings(db) });
@@ -976,11 +1207,12 @@ export default {
         const auth = await requirePerm(request, env, "analytics:read");
         if (auth.error) return auth.error;
         const oStats = await db.prepare("SELECT COUNT(*) AS totalOrders, COALESCE(SUM(CASE WHEN status!='বাতিল' THEN total ELSE 0 END),0) AS totalRevenue, COALESCE(SUM(CASE WHEN status='প্রক্রিয়াধীন' THEN 1 ELSE 0 END),0) AS pendingOrders, COALESCE(SUM(CASE WHEN status='পাঠানো হয়েছে' THEN 1 ELSE 0 END),0) AS shippedOrders, COALESCE(SUM(CASE WHEN status='ডেলিভারি সম্পন্ন' THEN 1 ELSE 0 END),0) AS deliveredOrders, COALESCE(SUM(CASE WHEN status='বাতিল' THEN 1 ELSE 0 END),0) AS cancelledOrders FROM orders").first();
-        const pStats = await db.prepare("SELECT COUNT(*) AS totalProducts, COALESCE(SUM(CASE WHEN in_stock=0 THEN 1 ELSE 0 END),0) AS outOfStockCount FROM products").first();
+        const pStats = await db.prepare("SELECT COUNT(*) AS totalProducts, COALESCE(SUM(CASE WHEN in_stock=0 THEN 1 ELSE 0 END),0) AS outOfStockCount, COALESCE(SUM(CASE WHEN on_sale=1 THEN 1 ELSE 0 END),0) AS onSaleCount FROM products").first();
         const unread = await db.prepare("SELECT COUNT(*) AS c FROM contact_messages WHERE is_read=0").first<{ c: number }>();
         const activeCp = await db.prepare("SELECT COUNT(*) AS c FROM coupons WHERE active=1").first<{ c: number }>();
         const { results: topProducts } = await db.prepare("SELECT oi.product_id AS productId, oi.name, SUM(oi.quantity) AS unitsSold, SUM(oi.quantity*oi.unit_price) AS revenue FROM order_items oi JOIN orders o ON o.id=oi.order_id WHERE o.status!='বাতিল' GROUP BY oi.product_id, oi.name ORDER BY unitsSold DESC LIMIT 5").all();
-        return json({ ...oStats, ...pStats, unreadMessages: unread?.c || 0, activeCoupons: activeCp?.c || 0, topProducts: topProducts || [] });
+        const { results: categoryBreakdown } = await db.prepare("SELECT category_name AS name, category_slug AS slug, COUNT(*) AS count FROM products GROUP BY category_slug, category_name ORDER BY count DESC").all();
+        return json({ ...oStats, ...pStats, unreadMessages: unread?.c || 0, activeCoupons: activeCp?.c || 0, topProducts: topProducts || [], categoryBreakdown: categoryBreakdown || [] });
       }
 
       if (pathname === "/api/admin/coupons" && method === "GET") {
@@ -993,9 +1225,11 @@ export default {
         const auth = await requirePerm(request, env, "coupons:write");
         if (auth.error) return auth.error;
         const b: any = await request.json().catch(() => ({}));
-        const code = String(b.code || "").trim().toUpperCase();
+        const code = String(b.code ?? "").trim().toUpperCase().replace(/[^A-Z0-9_-]/g, "");
         const type = b.type === "free_shipping" ? "free_shipping" : "percent";
-        const value = type === "free_shipping" ? 0 : Math.min(100, Math.max(1, Number(b.value) || 10));
+        const value = type === "free_shipping" ? 0 : Math.min(100, Math.max(0, Math.round(Number(b.value) || 0)));
+        if (!code) return json({ error: "সঠিক কুপন কোড লিখুন (যেমন: EID15)।" }, 400);
+        if (type === "percent" && value <= 0) return json({ error: "ছাড়ের শতাংশ ১ থেকে ১০০-এর মধ্যে দিন।" }, 400);
         await db.prepare("INSERT INTO coupons (code, type, value, active) VALUES (?, ?, ?, 1) ON CONFLICT(code) DO UPDATE SET type=excluded.type, value=excluded.value, active=1")
           .bind(code, type, value).run();
         return json({ code, type, value, active: true }, 201);
@@ -1006,45 +1240,56 @@ export default {
         if (auth.error) return auth.error;
         const code = cpMatch[1].toUpperCase();
         if (method === "PATCH") {
+          const existing = await db.prepare("SELECT * FROM coupons WHERE code = ?").bind(code).first<any>();
+          if (!existing) return json({ error: "Coupon not found" }, 404);
           const b: any = await request.json().catch(() => ({}));
-          await db.prepare("UPDATE coupons SET active=? WHERE code=?").bind(b.active ? 1 : 0, code).run();
-          return json({ ok: true });
+          const active = b.active !== undefined ? (b.active ? 1 : 0) : existing.active;
+          await db.prepare("UPDATE coupons SET active=? WHERE code=?").bind(active, code).run();
+          return json({ ...existing, active: Boolean(active) });
         }
         if (method === "DELETE") {
           await db.prepare("DELETE FROM coupons WHERE code=?").bind(code).run();
-          return json({ ok: true });
+          return json({ ok: true, code });
         }
       }
 
       if (pathname === "/api/admin/reviews" && method === "GET") {
         const auth = await requirePerm(request, env, "reviews:read");
         if (auth.error) return auth.error;
-        const { results } = await db.prepare("SELECT r.id, r.product_id AS productId, p.name AS productName, r.author, r.location, r.review_date AS date, r.comment, r.rating, r.verified FROM reviews r JOIN products p ON p.id=r.product_id ORDER BY r.id DESC").all();
-        return json(results || []);
+        const { results } = await db.prepare("SELECT r.id, r.product_id AS productId, p.name AS productName, r.author, r.location, r.review_date AS date, r.comment, r.rating, r.verified FROM reviews r JOIN products p ON p.id=r.product_id ORDER BY r.id DESC").all<any>();
+        return json((results || []).map((r) => ({ ...r, verified: Boolean(r.verified) })));
       }
 
       if (pathname === "/api/admin/media" && method === "GET") {
         const auth = await requirePerm(request, env, "media:read");
         if (auth.error) return auth.error;
-        const { results } = await db.prepare("SELECT * FROM media_assets ORDER BY id DESC").all();
+        const { results } = await db.prepare("SELECT * FROM media_assets ORDER BY id DESC").all<any>();
         const builtin = [
           "ghee-hd-1.jpg", "ghee-hd-2.jpg", "honey-1.jpg", "honey-2.jpg",
           "tea-jar-1.jpg", "tea-loose-1.jpg", "dates-1.jpg", "cashews-1.jpg",
           "almonds-1.jpg", "oil-1.jpg", "spices-hd-1.jpg", "serum-hd-1.jpg",
         ].map((f) => ({ id: f, filename: f, url: `/images/hd/${f}`, source: "builtin" }));
-        return json({ uploaded: results || [], builtin });
+        return json({ uploaded: (results || []).map((u) => ({ ...u, source: "uploaded" })), builtin });
       }
 
       if (pathname === "/api/admin/upload" && method === "POST") {
         const auth = await requirePerm(request, env, "media:write");
         if (auth.error) return auth.error;
         const b: any = await request.json().catch(() => ({}));
-        if (typeof b.dataUrl !== "string" || !b.dataUrl.startsWith("data:image/")) {
-          return json({ error: "বৈধ ছবি দিন" }, 400);
+        if (typeof b.dataUrl !== "string") {
+          return json({ error: "বৈধ ছবি (PNG/JPG/WEBP) নির্বাচন করুন।" }, 400);
         }
-        const filename = String(b.filename || `img-${Date.now()}.png`);
-        await db.prepare("INSERT INTO media_assets (filename, url, size) VALUES (?, ?, ?)").bind(filename, b.dataUrl, b.dataUrl.length).run();
-        return json({ ok: true, filename, url: b.dataUrl }, 201);
+        const match = b.dataUrl.match(/^data:image\/(png|jpeg|jpg|webp);base64,([A-Za-z0-9+/=]+)$/);
+        if (!match) {
+          return json({ error: "সমর্থিত ফরম্যাট: PNG, JPG, WEBP" }, 400);
+        }
+        const approxBytes = Math.floor((match[2].length * 3) / 4);
+        if (approxBytes > 4 * 1024 * 1024) {
+          return json({ error: "ছবির সাইজ সর্বোচ্চ ৪ মেগাবাইট হতে পারবে।" }, 400);
+        }
+        const filename = String(b.filename || `img-${Date.now()}.${match[1] === "jpeg" ? "jpg" : match[1]}`);
+        await db.prepare("INSERT INTO media_assets (filename, url, size) VALUES (?, ?, ?)").bind(filename, b.dataUrl, approxBytes).run();
+        return json({ ok: true, filename, url: b.dataUrl, size: approxBytes }, 201);
       }
 
       if (pathname === "/api/admin/backup" && method === "GET") {
@@ -1062,15 +1307,33 @@ export default {
         const auth = await requirePerm(request, env, "backup:write");
         if (auth.error) return auth.error;
         const b: any = await request.json().catch(() => ({}));
+        if (Array.isArray(b.categories)) {
+          for (const c of b.categories) {
+            if (c?.slug && c?.name) {
+              await db.prepare(
+                "INSERT INTO categories (slug, name, icon, sort_order, active) VALUES (?, ?, ?, ?, ?) ON CONFLICT(slug) DO UPDATE SET name=excluded.name, icon=excluded.icon, sort_order=excluded.sort_order, active=excluded.active",
+              ).bind(String(c.slug), String(c.name), String(c.icon || "Leaf"), Number(c.sort_order || 1), c.active ? 1 : 0).run();
+            }
+          }
+        }
+        if (Array.isArray(b.coupons)) {
+          for (const cp of b.coupons) {
+            if (cp?.code) {
+              await db.prepare(
+                "INSERT INTO coupons (code, type, value, active) VALUES (?, ?, ?, ?) ON CONFLICT(code) DO UPDATE SET type=excluded.type, value=excluded.value, active=excluded.active",
+              ).bind(String(cp.code).toUpperCase(), cp.type === "free_shipping" ? "free_shipping" : "percent", Number(cp.value || 0), cp.active ? 1 : 0).run();
+            }
+          }
+        }
         if (b.settings && typeof b.settings === "object") {
           for (const key of ["brand", "hero", "trustBadges", "promo", "delivery", "about"]) {
             if (b.settings[key] !== undefined) {
-              await db.prepare("INSERT INTO site_settings (key, value_json, updated_at) VALUES (?, ?, datetime('now')) ON CONFLICT(key) DO UPDATE SET value_json=excluded.value_json")
+              await db.prepare("INSERT INTO site_settings (key, value_json, updated_at) VALUES (?, ?, datetime('now')) ON CONFLICT(key) DO UPDATE SET value_json=excluded.value_json, updated_at=datetime('now')")
                 .bind(key, JSON.stringify(b.settings[key])).run();
             }
           }
         }
-        return json({ ok: true });
+        return json({ ok: true, settings: await getSettings(db) });
       }
 
       return json({ error: "Not found" }, 404);

@@ -49,6 +49,10 @@ async function adminFetch<T>(url: string, options: RequestInit = {}): Promise<T>
   const res = await fetch(url, { ...options, headers });
   const data = await res.json().catch(() => ({}));
   if (!res.ok) {
+    if (res.status === 401 && url !== "/api/admin/login" && url !== "/api/admin/change-password") {
+      setAdminToken(null);
+      window.dispatchEvent(new CustomEvent("shuddho-admin-unauthorized"));
+    }
     throw new Error(data?.error || data?.message || `Request failed (${res.status})`);
   }
   return data as T;

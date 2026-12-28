@@ -2,9 +2,12 @@ import { useState } from "react";
 import { CheckCircle2, Clock, Mail, MapPin, Phone } from "lucide-react";
 import { Button } from "@/components/ui/Button";
 import { Input } from "@/components/ui/Input";
+import { useStore } from "@/context/StoreContext";
 import { isValidBdPhone, isValidEmail, normalizeBdPhone } from "@/lib/utils";
 
 export function ContactPage() {
+  const { siteSettings } = useStore();
+  const { brand } = siteSettings;
   const [name, setName] = useState("");
   const [phone, setPhone] = useState("");
   const [email, setEmail] = useState("");
@@ -103,7 +106,7 @@ export function ContactPage() {
               <div>
                 <h2 className="font-display text-sm font-bold text-ink">ঠিকানা</h2>
                 <p className="mt-0.5 text-sm text-ink-muted">
-                  বাড়ি ১৮, রোড ৪, ধানমন্ডি, ঢাকা-১২০৫
+                  {brand.address}
                 </p>
               </div>
             </div>
@@ -112,7 +115,7 @@ export function ContactPage() {
               <Phone className="mt-0.5 h-5 w-5 shrink-0 text-forest" />
               <div>
                 <h2 className="font-display text-sm font-bold text-ink">ফোন</h2>
-                <p className="mt-0.5 text-sm text-ink-muted">+৮৮০ ১৭১২-৩৪৫৬৭৮</p>
+                <p className="mt-0.5 text-sm text-ink-muted">{brand.phone}</p>
               </div>
             </div>
 
@@ -120,7 +123,7 @@ export function ContactPage() {
               <Mail className="mt-0.5 h-5 w-5 shrink-0 text-forest" />
               <div>
                 <h2 className="font-display text-sm font-bold text-ink">ইমেইল</h2>
-                <p className="mt-0.5 text-sm text-ink-muted">hello@shuddhobazar.com</p>
+                <p className="mt-0.5 text-sm text-ink-muted">{brand.email}</p>
               </div>
             </div>
 

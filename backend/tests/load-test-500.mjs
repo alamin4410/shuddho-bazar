@@ -1,15 +1,57 @@
 import fs from "node:fs";
+import http from "node:http";
+import os from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const prodDb = path.resolve(__dirname, "..", "..", "database", "shuddho_bazar.db");
-const tmpDb = `/tmp/shuddho-load-500-${Date.now()}.db`;
+const tmpDb = path.join(os.tmpdir(), `shuddho-load-500-${Date.now()}.db`);
 fs.copyFileSync(prodDb, tmpDb);
 process.env.DATABASE_PATH = tmpDb;
 
 const { app } = await import("../src/server.js");
 const { db } = await import("../src/db/database.js");
+
+const agent = new http.Agent({ keepAlive: true, maxSockets: 150 });
+
+function httpJson(url, options = {}) {
+  return new Promise((resolve, reject) => {
+    const u = new URL(url);
+    const req = http.request(
+      {
+        hostname: u.hostname,
+        port: u.port,
+        path: u.pathname + u.search,
+        method: options.method || "GET",
+        headers: options.headers || {},
+        agent,
+      },
+      (res) => {
+        let raw = "";
+        res.on("data", (chunk) => {
+          raw += chunk;
+        });
+        res.on("end", () => {
+          let data = {};
+          try {
+            data = JSON.parse(raw);
+          } catch {
+            data = {};
+          }
+          resolve({
+            ok: res.statusCode >= 200 && res.statusCode < 300,
+            status: res.statusCode,
+            data,
+          });
+        });
+      },
+    );
+    req.on("error", reject);
+    if (options.body) req.write(options.body);
+    req.end();
+  });
+}
 
 function percentile(sorted, p) {
   if (sorted.length === 0) return 0;
@@ -64,7 +106,7 @@ async function runConcurrentBatch(name, count, fn) {
 }
 
 const server = await new Promise((resolve) => {
-  const s = app.listen(0, "127.0.0.1", () => resolve(s));
+  const s = app.listen({ port: 0, host: "127.0.0.1", backlog: 2048 }, () => resolve(s));
 });
 
 try {
@@ -78,14 +120,14 @@ try {
   // Phase 1: 500 concurrent reads
   await runConcurrentBatch("500_concurrent_reads", 500, async (i) => {
     const ep = i % 3 === 0 ? "/api/products" : i % 3 === 1 ? "/api/admin/categories" : "/api/admin/settings";
-    const res = await fetch(`${baseUrl}${ep}`);
+    const res = await httpJson(`${baseUrl}${ep}`);
     return { ok: res.ok, status: res.status };
   });
 
   // Phase 2: 500 concurrent orders
   const orderBatch = await runConcurrentBatch("500_concurrent_orders", 500, async (i) => {
     const phone = `017${String(10000000 + i).slice(0, 8)}`;
-    const res = await fetch(`${baseUrl}/api/orders`, {
+    const res = await httpJson(`${baseUrl}/api/orders`, {
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({
@@ -101,15 +143,14 @@ try {
         },
       }),
     });
-    const data = await res.json().catch(() => ({}));
-    return { ok: res.status === 201, status: res.status, id: data?.id, err: data?.error };
+    return { ok: res.status === 201, status: res.status, id: res.data?.id, err: res.data?.error };
   });
 
   const orderIds = new Set(orderBatch.results.map((r) => r?.id).filter(Boolean));
 
   // Phase 3: 500 concurrent reviews
   await runConcurrentBatch("500_concurrent_reviews", 500, async (i) => {
-    const res = await fetch(`${baseUrl}/api/products/1271/reviews`, {
+    const res = await httpJson(`${baseUrl}/api/products/1271/reviews`, {
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({
@@ -119,14 +160,13 @@ try {
         comment: `অসাধারণ পণ্য এবং দ্রুত ডেলিভারি #${i}`,
       }),
     });
-    const data = await res.json().catch(() => ({}));
-    return { ok: res.status === 201, status: res.status, err: data?.error };
+    return { ok: res.status === 201, status: res.status, err: res.data?.error };
   });
 
   // Phase 4: 500 concurrent contact messages
   await runConcurrentBatch("500_concurrent_contact", 500, async (i) => {
     const phone = `018${String(10000000 + i).slice(0, 8)}`;
-    const res = await fetch(`${baseUrl}/api/contact`, {
+    const res = await httpJson(`${baseUrl}/api/contact`, {
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({
@@ -136,8 +176,7 @@ try {
         message: `৫০০ কাস্টমার ট্রাফিক টেস্ট বার্তা #${i}`,
       }),
     });
-    const data = await res.json().catch(() => ({}));
-    return { ok: res.status === 201, status: res.status, err: data?.error };
+    return { ok: res.status === 201, status: res.status, err: res.data?.error };
   });
 
   const afterOrders = db.prepare("SELECT COUNT(*) AS c FROM orders").get().c;
@@ -155,6 +194,7 @@ try {
     }),
   );
 } finally {
+  agent.destroy();
   server.close();
   try { fs.unlinkSync(tmpDb); } catch { /* ignore */ }
   try { fs.unlinkSync(`${tmpDb}-wal`); } catch { /* ignore */ }

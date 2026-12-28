@@ -358,8 +358,7 @@ function validateCart(parsed: unknown): CartItem[] | null {
     if (typeof item.quantity !== "number" || !Number.isInteger(item.quantity) || item.quantity < 1 || item.quantity > MAX_ITEM_QTY) {
       return false;
     }
-    const product = PRODUCTS.find((p) => p.id === item.productId);
-    return Boolean(product && product.in_stock);
+    return true;
   });
 }
 
@@ -523,7 +522,14 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
       if (prodRes.ok) {
         const pd = await prodRes.json();
         if (!pd?.offline && Array.isArray(pd?.products) && pd.products.length > 0) {
-          setProducts(pd.products);
+          const liveProducts: Product[] = pd.products;
+          setProducts(liveProducts);
+          setCart((prev) =>
+            prev.filter((item) => {
+              const match = liveProducts.find((p) => p.id === item.productId);
+              return Boolean(match && match.in_stock);
+            }),
+          );
         }
       }
       if (catRes.ok) {
@@ -1037,6 +1043,21 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
           );
           return true;
         } else {
+          if (res.status === 409) {
+            try {
+              const syncRes = await fetch(
+                `/api/orders/${encodeURIComponent(orderId)}?phone=${encodeURIComponent(normalizeBdPhone(found.customer.phone))}`,
+              );
+              if (syncRes.ok) {
+                const liveOrder = await syncRes.json();
+                if (liveOrder && typeof liveOrder.id === "string") {
+                  syncOrder(liveOrder as Order);
+                }
+              }
+            } catch {
+              // ignore sync failure
+            }
+          }
           return false;
         }
       }
