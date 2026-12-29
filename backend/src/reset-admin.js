@@ -37,10 +37,15 @@ if (isRemote) {
   const tmpFile = path.join(os.tmpdir(), `shuddho-reset-${Date.now()}.sql`);
   fs.writeFileSync(tmpFile, sql, "utf8");
   try {
-    const npxCmd = process.platform === "win32" ? "npx.cmd" : "npx";
-    const res = spawnSync(npxCmd, ["wrangler", "d1", "execute", "shuddho-bazar-db", "--remote", "--file", tmpFile], {
-      stdio: "inherit",
-    });
+    const localWrangler = path.resolve("frontend", "node_modules", "wrangler", "bin", "wrangler.js");
+    const res = fs.existsSync(localWrangler)
+      ? spawnSync(process.execPath, [localWrangler, "d1", "execute", "shuddho-bazar-db", "--remote", "--file", tmpFile], {
+          stdio: "inherit",
+        })
+      : spawnSync("npx", ["wrangler", "d1", "execute", "shuddho-bazar-db", "--remote", "--file", tmpFile], {
+          shell: true,
+          stdio: "inherit",
+        });
     if (res.status !== 0) process.exit(res.status || 1);
     console.log(`Updated remote Cloudflare D1 password for active admin user "${username}".`);
   } finally {
