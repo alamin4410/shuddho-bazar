@@ -39,10 +39,10 @@ if (isRemote) {
   try {
     const localWrangler = path.resolve("frontend", "node_modules", "wrangler", "bin", "wrangler.js");
     const res = fs.existsSync(localWrangler)
-      ? spawnSync(process.execPath, [localWrangler, "d1", "execute", "shuddho-bazar-db", "--remote", "--file", tmpFile], {
+      ? spawnSync(process.execPath, [localWrangler, "d1", "execute", "shuddho-bazar-db", "--remote", "--yes", "--file", tmpFile], {
           stdio: "inherit",
         })
-      : spawnSync("npx", ["wrangler", "d1", "execute", "shuddho-bazar-db", "--remote", "--file", tmpFile], {
+      : spawnSync("npx", ["wrangler", "d1", "execute", "shuddho-bazar-db", "--remote", "--yes", "--file", tmpFile], {
           shell: true,
           stdio: "inherit",
         });
