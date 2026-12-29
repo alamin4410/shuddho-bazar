@@ -1448,6 +1448,40 @@ export default {
         return json({ ok: true, settings: await getSettings(db) });
       }
 
+      if (pathname === "/api/admin/reset-orders" && method === "POST") {
+        const auth = await requirePerm(request, env, "backup:write");
+        if (auth.error) return auth.error;
+        if (auth.user.isSystemKey) {
+          return json({ error: "সিস্টেম কী দিয়ে অর্ডার রিসেট করা যাবে না। সুপার অ্যাডমিন অ্যাকাউন্ট দিয়ে লগইন করুন।" }, 400);
+        }
+        const b: any = await request.json().catch(() => ({}));
+        const confirmText = String(b.confirmText ?? "").trim();
+        const password = String(b.password ?? "");
+        if (confirmText !== "RESET") {
+          return json({ error: "রিসেট নিশ্চিত করতে ঠিক RESET লিখুন।" }, 400);
+        }
+        if (!password) {
+          return json({ error: "আপনার বর্তমান সুপার অ্যাডমিন পাসওয়ার্ড লিখুন।" }, 400);
+        }
+        const row = await db
+          .prepare("SELECT id, active, password_hash, password_salt FROM admin_users WHERE id = ?")
+          .bind(auth.user.id)
+          .first<any>();
+        if (!row || !row.active || !(await verifyPassword(password, row.password_salt, row.password_hash))) {
+          return json({ error: "বর্তমান অ্যাডমিন পাসওয়ার্ড সঠিক নয়।" }, 401);
+        }
+        const [, ordersDel] = await db.batch([
+          db.prepare("DELETE FROM order_items"),
+          db.prepare("DELETE FROM orders"),
+        ]);
+        const deletedOrders = Number(ordersDel?.meta?.changes ?? 0);
+        return json({
+          ok: true,
+          deletedOrders,
+          message: `মোট ${deletedOrders}টি অর্ডার ও বিক্রির হিসাব রিসেট হয়েছে।`,
+        });
+      }
+
       return json({ error: "Not found" }, 404);
     } catch (err: any) {
       return json({ error: err?.message || "Internal server error" }, 500);

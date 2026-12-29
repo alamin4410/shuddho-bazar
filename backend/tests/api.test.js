@@ -967,4 +967,95 @@ describe("SQLite Integrity & Backend API", () => {
       process.env.ADMIN_API_KEY = prevApiKey;
     }
   });
+
+  it("resets orders and analytics for Super Admin only after RESET + password verification while preserving catalog", async () => {
+    const loginRes = await fetch(`${baseUrl}/api/admin/login`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ username: "admin", password: "test-admin-secret" }),
+    }).then((r) => r.json());
+    const adminBearer = { "Content-Type": "application/json", Authorization: `Bearer ${loginRes.token}` };
+
+    // Ensure at least one order exists before reset
+    const preAnalytics = await fetch(`${baseUrl}/api/admin/analytics`, { headers: adminBearer }).then((r) => r.json());
+    assert.ok(preAnalytics.totalOrders >= 1);
+    const productsBefore = await fetch(`${baseUrl}/api/products`).then((r) => r.json());
+    assert.ok(productsBefore.count > 0);
+
+    // 1. System API key cannot trigger destructive reset
+    const sysRes = await fetch(`${baseUrl}/api/admin/reset-orders`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json", "X-Admin-Key": "test-admin-secret" },
+      body: JSON.stringify({ confirmText: "RESET", password: "test-admin-secret" }),
+    });
+    assert.equal(sysRes.status, 400);
+
+    // 2. Cashier role is forbidden (403)
+    const cashier = await fetch(`${baseUrl}/api/admin/staff`, {
+      method: "POST",
+      headers: adminBearer,
+      body: JSON.stringify({ username: "reset_cashier", fullName: "Cashier", role: "cashier", password: "cashier-password" }),
+    }).then((r) => r.json());
+    const cashierLogin = await fetch(`${baseUrl}/api/admin/login`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ username: "reset_cashier", password: "cashier-password" }),
+    }).then((r) => r.json());
+    const cashierRes = await fetch(`${baseUrl}/api/admin/reset-orders`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json", Authorization: `Bearer ${cashierLogin.token}` },
+      body: JSON.stringify({ confirmText: "RESET", password: "cashier-password" }),
+    });
+    assert.equal(cashierRes.status, 403);
+    await fetch(`${baseUrl}/api/admin/staff/${cashier.id}`, { method: "DELETE", headers: adminBearer });
+
+    // 3. Wrong confirmText rejected (400) & wrong password rejected (401)
+    const badTextRes = await fetch(`${baseUrl}/api/admin/reset-orders`, {
+      method: "POST",
+      headers: adminBearer,
+      body: JSON.stringify({ confirmText: "clear", password: "test-admin-secret" }),
+    });
+    assert.equal(badTextRes.status, 400);
+
+    const badPassRes = await fetch(`${baseUrl}/api/admin/reset-orders`, {
+      method: "POST",
+      headers: adminBearer,
+      body: JSON.stringify({ confirmText: "RESET", password: "wrong-password" }),
+    });
+    assert.equal(badPassRes.status, 401);
+
+    // 4. Valid RESET + password wipes orders & analytics while keeping catalog intact
+    const resetRes = await fetch(`${baseUrl}/api/admin/reset-orders`, {
+      method: "POST",
+      headers: adminBearer,
+      body: JSON.stringify({ confirmText: "RESET", password: "test-admin-secret" }),
+    });
+    assert.equal(resetRes.status, 200);
+    const resetBody = await resetRes.json();
+    assert.equal(resetBody.ok, true);
+    assert.ok(resetBody.deletedOrders >= 1);
+
+    const postAnalytics = await fetch(`${baseUrl}/api/admin/analytics`, { headers: adminBearer }).then((r) => r.json());
+    assert.equal(postAnalytics.totalOrders, 0);
+    assert.equal(postAnalytics.totalRevenue, 0);
+    assert.equal(postAnalytics.topProducts.length, 0);
+
+    const productsAfter = await fetch(`${baseUrl}/api/products`).then((r) => r.json());
+    assert.equal(productsAfter.count, productsBefore.count);
+    assert.equal(postAnalytics.totalProducts, preAnalytics.totalProducts);
+    assert.equal(postAnalytics.activeCoupons, preAnalytics.activeCoupons);
+
+    // 5. Placing a new order afterwards restarts cleanly at ORD-1043
+    const nextOrder = await fetch(`${baseUrl}/api/orders`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        items: [{ productId: 1271, variantLabel: "১ কেজি", quantity: 1 }],
+        customer: { name: "নতুন ক্রেতা", phone: "01712345678", address: "ঢাকা", area: "dhaka", paymentMethod: "cod" },
+      }),
+    });
+    assert.equal(nextOrder.status, 201);
+    const nextOrderBody = await nextOrder.json();
+    assert.equal(nextOrderBody.id, "ORD-1043");
+  });
 });

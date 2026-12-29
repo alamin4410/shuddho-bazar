@@ -554,4 +554,42 @@ router.post("/restore", requirePermission("backup:write"), (req, res) => {
   }
 });
 
+// Reset all orders & order items while preserving products, categories, coupons, CMS, and staff (Super Admin only)
+router.post("/reset-orders", requirePermission("backup:write"), (req, res) => {
+  if (req.adminUser.isSystemKey) {
+    return res.status(400).json({ error: "সিস্টেম কী দিয়ে অর্ডার রিসেট করা যাবে না। সুপার অ্যাডমিন অ্যাকাউন্ট দিয়ে লগইন করুন।" });
+  }
+  const confirmText = String(req.body?.confirmText ?? "").trim();
+  const password = String(req.body?.password ?? "");
+
+  if (confirmText !== "RESET") {
+    return res.status(400).json({ error: "রিসেট নিশ্চিত করতে ঠিক RESET লিখুন।" });
+  }
+  if (!password) {
+    return res.status(400).json({ error: "আপনার বর্তমান সুপার অ্যাডমিন পাসওয়ার্ড লিখুন।" });
+  }
+
+  const row = db
+    .prepare("SELECT id, active, password_hash, password_salt FROM admin_users WHERE id = ?")
+    .get(req.adminUser.id);
+  if (!row || !row.active || !verifyPassword(password, row.password_salt, row.password_hash)) {
+    return res.status(401).json({ error: "বর্তমান অ্যাডমিন পাসওয়ার্ড সঠিক নয়।" });
+  }
+
+  try {
+    db.exec("BEGIN IMMEDIATE");
+    db.prepare("DELETE FROM order_items").run();
+    const deletedOrders = Number(db.prepare("DELETE FROM orders").run()?.changes ?? 0);
+    db.exec("COMMIT");
+    res.json({
+      ok: true,
+      deletedOrders,
+      message: `মোট ${deletedOrders}টি অর্ডার ও বিক্রির হিসাব রিসেট হয়েছে।`,
+    });
+  } catch (err) {
+    try { db.exec("ROLLBACK"); } catch { /* ignore */ }
+    res.status(500).json({ error: err.message || "অর্ডার রিসেট ব্যর্থ হয়েছে।" });
+  }
+});
+
 export default router;

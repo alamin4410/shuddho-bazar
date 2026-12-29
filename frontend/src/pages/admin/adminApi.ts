@@ -52,7 +52,12 @@ async function adminFetch<T>(url: string, options: RequestInit = {}): Promise<T>
     throw new Error("ব্যাকএন্ড API সার্ভারের সাথে সংযোগ পাওয়া যাচ্ছে না। অনুগ্রহ করে সার্ভার চালু আছে কিনা দেখুন।");
   }
   if (!res.ok) {
-    if (res.status === 401 && url !== "/api/admin/login" && url !== "/api/admin/change-password") {
+    if (
+      res.status === 401 &&
+      url !== "/api/admin/login" &&
+      url !== "/api/admin/change-password" &&
+      url !== "/api/admin/reset-orders"
+    ) {
       setAdminToken(null);
       window.dispatchEvent(new CustomEvent("shuddho-admin-unauthorized"));
     }
@@ -158,6 +163,11 @@ export const adminApi = {
   getBackup: () => adminFetch<any>("/api/admin/backup"),
   restoreBackup: (payload: any) =>
     adminFetch<{ ok: boolean }>("/api/admin/restore", {
+      method: "POST",
+      body: JSON.stringify(payload),
+    }),
+  resetOrders: (payload: { confirmText: string; password: string }) =>
+    adminFetch<{ ok: boolean; deletedOrders: number; message: string }>("/api/admin/reset-orders", {
       method: "POST",
       body: JSON.stringify(payload),
     }),

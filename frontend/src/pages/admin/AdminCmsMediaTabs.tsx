@@ -1,6 +1,6 @@
 import React, { useEffect, useState } from "react";
 import { toast } from "sonner";
-import { Copy, Download, Mail, MessageSquare, Plus, Save, Star, Trash2, Upload } from "lucide-react";
+import { AlertTriangle, Copy, Download, Mail, MessageSquare, Plus, Save, Star, Trash2, Upload } from "lucide-react";
 import { useStore, type SiteSettings } from "@/context/StoreContext";
 import { adminApi } from "./adminApi";
 
@@ -723,6 +723,42 @@ export function AdminInboxReviewsTab() {
 export function AdminBackupTab({ onRestored }: { onRestored?: () => Promise<void> }) {
   const [downloading, setDownloading] = useState(false);
   const [restoring, setRestoring] = useState(false);
+  const [showResetBox, setShowResetBox] = useState(false);
+  const [confirmText, setConfirmText] = useState("");
+  const [resetPassword, setResetPassword] = useState("");
+  const [resetError, setResetError] = useState("");
+  const [resetting, setResetting] = useState(false);
+
+  const handleResetOrders = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setResetError("");
+    if (confirmText.trim() !== "RESET") {
+      setResetError("নিশ্চিত করতে বড় হাতের RESET লিখুন।");
+      return;
+    }
+    if (!resetPassword) {
+      setResetError("আপনার বর্তমান সুপার অ্যাডমিন পাসওয়ার্ড লিখুন।");
+      return;
+    }
+    setResetting(true);
+    try {
+      const res = await adminApi.resetOrders({
+        confirmText: confirmText.trim(),
+        password: resetPassword,
+      });
+      setConfirmText("");
+      setResetPassword("");
+      setShowResetBox(false);
+      if (onRestored) await onRestored();
+      toast.success(res.message || "সব অর্ডার ও বিক্রির হিসাব রিসেট হয়েছে!");
+    } catch (err: any) {
+      const msg = err.message || "অর্ডার রিসেট ব্যর্থ হয়েছে";
+      setResetError(msg);
+      toast.error(msg);
+    } finally {
+      setResetting(false);
+    }
+  };
 
   const handleDownload = async () => {
     setDownloading(true);
@@ -762,6 +798,7 @@ export function AdminBackupTab({ onRestored }: { onRestored?: () => Promise<void
   };
 
   return (
+    <>
     <div className="rounded-2xl border border-[#19674D]/65 bg-mint-fine-grid-soft p-6 space-y-4">
       <h3 className="font-display text-lg font-bold text-[#0D3326]">Database Backup &amp; Restore</h3>
       <p className="text-sm text-[#2A4D40]">
@@ -785,5 +822,92 @@ export function AdminBackupTab({ onRestored }: { onRestored?: () => Promise<void
         </label>
       </div>
     </div>
+
+    <div className="mt-6 rounded-2xl border border-red-300 bg-red-50/70 p-6 space-y-4">
+      <div className="flex items-start gap-3">
+        <AlertTriangle className="h-5 w-5 shrink-0 text-red-700 mt-0.5" />
+        <div className="space-y-1">
+          <h3 className="font-display text-lg font-bold text-red-900">Danger Zone — অর্ডার ও বিক্রির হিসাব রিসেট</h3>
+          <p className="text-sm text-red-800">
+            নতুন করে শুরু করার জন্য সব অর্ডার, অর্ডার আইটেম এবং ড্যাশবোর্ডের মোট বিক্রি ও শীর্ষ বিক্রিত পণ্যের হিসাব (৳০ / ০টি) রিসেট করুন।
+            <span className="font-semibold"> পণ্য, ক্যাটাগরি, কুপন, সাইট ডিজাইন (CMS), ছবি, মেসেজ এবং স্টাফ অ্যাকাউন্ট অক্ষত থাকবে।</span>
+          </p>
+        </div>
+      </div>
+
+      {!showResetBox ? (
+        <button
+          type="button"
+          onClick={() => {
+            setShowResetBox(true);
+            setResetError("");
+          }}
+          className="inline-flex items-center gap-2 rounded-full border border-red-400 bg-red-600 px-5 py-2.5 text-sm font-bold text-white hover:bg-red-700"
+        >
+          <Trash2 className="h-4 w-4" />
+          <span>সব অর্ডার ও বিক্রির হিসাব রিসেট করুন</span>
+        </button>
+      ) : (
+        <form onSubmit={handleResetOrders} className="rounded-xl border border-red-300 bg-white p-4 space-y-3 max-w-lg">
+          <p className="text-xs font-semibold text-red-800">
+            সতর্কতা: এই কাজটি পূর্বাবস্থায় ফেরানো যাবে না। রিসেট করার আগে উপরের বাটন থেকে JSON ব্যাকআপ ডাউনলোড করে রাখুন।
+          </p>
+          <div>
+            <label className="block text-xs font-bold text-[#0D3326] mb-1">
+              নিশ্চিত করতে বড় হাতের <code className="rounded bg-red-100 px-1 py-0.5 text-red-900">RESET</code> লিখুন
+            </label>
+            <input
+              type="text"
+              value={confirmText}
+              onChange={(e) => setConfirmText(e.target.value)}
+              placeholder="RESET"
+              autoComplete="off"
+              spellCheck={false}
+              className="w-full rounded-lg border border-red-300 px-3 py-2 text-sm text-[#0D3326] focus:border-red-600 focus:outline-none"
+            />
+          </div>
+          <div>
+            <label className="block text-xs font-bold text-[#0D3326] mb-1">সুপার অ্যাডমিন পাসওয়ার্ড</label>
+            <input
+              type="password"
+              value={resetPassword}
+              onChange={(e) => setResetPassword(e.target.value)}
+              placeholder="আপনার বর্তমান পাসওয়ার্ড লিখুন"
+              autoComplete="off"
+              className="w-full rounded-lg border border-red-300 px-3 py-2 text-sm text-[#0D3326] focus:border-red-600 focus:outline-none"
+            />
+          </div>
+          {resetError && (
+            <p role="alert" className="rounded-lg border border-red-200 bg-red-50 px-3 py-2 text-xs font-semibold text-red-800">
+              {resetError}
+            </p>
+          )}
+          <div className="flex flex-wrap gap-2 pt-1">
+            <button
+              type="submit"
+              disabled={resetting || confirmText.trim() !== "RESET" || !resetPassword}
+              className="inline-flex items-center gap-2 rounded-full bg-red-600 px-5 py-2 text-sm font-bold text-white hover:bg-red-700 disabled:opacity-50"
+            >
+              <Trash2 className="h-4 w-4" />
+              <span>{resetting ? "রিসেট হচ্ছে..." : "চিরতরে রিসেট নিশ্চিত করুন"}</span>
+            </button>
+            <button
+              type="button"
+              disabled={resetting}
+              onClick={() => {
+                setShowResetBox(false);
+                setConfirmText("");
+                setResetPassword("");
+                setResetError("");
+              }}
+              className="rounded-full border border-[#19674D]/50 bg-white px-4 py-2 text-sm font-bold text-[#0D3326] hover:bg-[#E2F1EC]"
+            >
+              বাতিল করুন
+            </button>
+          </div>
+        </form>
+      )}
+    </div>
+    </>
   );
 }
