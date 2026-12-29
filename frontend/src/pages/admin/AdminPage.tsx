@@ -19,6 +19,7 @@ import {
   MessageSquare,
   Package,
   Plus,
+  RefreshCw,
   Search,
   Shield,
   ShoppingBag,
@@ -547,6 +548,13 @@ export function AdminPage() {
 
   return (
     <div className="flex min-h-screen bg-[#E2F1EC]">
+      {sidebarOpen && (
+        <div
+          aria-hidden="true"
+          onClick={() => setSidebarOpen(false)}
+          className="fixed inset-0 z-40 bg-black/40 lg:hidden"
+        />
+      )}
       {/* Sidebar */}
       <aside
         className={`fixed inset-y-0 left-0 z-50 flex w-64 flex-col border-r-2 border-[#2A8C6A] bg-[#0D3B2C] text-[#F2FAF7] transition-transform lg:static lg:translate-x-0 ${
@@ -563,7 +571,12 @@ export function AdminPage() {
               <p className="text-[10px] text-[#9EE0C7]">Admin Control Center</p>
             </div>
           </Link>
-          <button type="button" onClick={() => setSidebarOpen(false)} className="lg:hidden">
+          <button
+            type="button"
+            aria-label="মেনু বন্ধ করুন"
+            onClick={() => setSidebarOpen(false)}
+            className="lg:hidden"
+          >
             <X className="h-5 w-5" />
           </button>
         </div>
@@ -579,6 +592,9 @@ export function AdminPage() {
                 onClick={() => {
                   setActiveTab(item.id);
                   setSidebarOpen(false);
+                  if (item.id === "dashboard" || item.id === "orders" || item.id === "coupons") {
+                    void loadAdminData();
+                  }
                 }}
                 className={`flex w-full items-center gap-2.5 rounded-xl px-3 py-2.5 text-left text-xs font-bold transition-colors ${
                   active
@@ -634,6 +650,7 @@ export function AdminPage() {
           <div className="flex items-center gap-3">
             <button
               type="button"
+              aria-label="মেনু খুলুন"
               onClick={() => setSidebarOpen(true)}
               className="inline-flex h-9 w-9 items-center justify-center rounded-lg border border-[#19674D]/55 bg-white lg:hidden"
             >
@@ -644,6 +661,15 @@ export function AdminPage() {
             </h1>
           </div>
           <div className="flex items-center gap-2">
+            <button
+              type="button"
+              onClick={() => void Promise.all([refreshSiteData(), loadAdminData()])}
+              title="ডেটা রিফ্রেশ করুন"
+              className="inline-flex items-center gap-1.5 rounded-full border border-[#19674D]/55 bg-white px-3 py-2 text-xs font-bold text-[#0D3326] hover:bg-[#E2F1EC]"
+            >
+              <RefreshCw className="h-3.5 w-3.5" />
+              <span className="hidden sm:inline">রিফ্রেশ</span>
+            </button>
             <button
               type="button"
               onClick={() => setPassModalOpen(true)}
@@ -914,9 +940,14 @@ export function AdminPage() {
               <form
                 onSubmit={async (e) => {
                   e.preventDefault();
+                  const cleanName = newCatName.trim();
+                  if (!cleanName) {
+                    toast.error("ক্যাটাগরির নাম লিখুন");
+                    return;
+                  }
                   try {
-                    const slug = (newCatSlug.trim() || autoSlug(newCatName)).toLowerCase().replace(/[^a-z0-9-_]/g, "");
-                    await adminApi.saveCategory({ slug, name: newCatName, icon: newCatIcon, sort_order: categories.length + 1 });
+                    const slug = (newCatSlug.trim() || autoSlug(cleanName)).toLowerCase().replace(/[^a-z0-9-_]/g, "");
+                    await adminApi.saveCategory({ slug, name: cleanName, icon: newCatIcon, sort_order: categories.length + 1 });
                     setNewCatSlug("");
                     setNewCatName("");
                     await refreshSiteData();
@@ -968,6 +999,7 @@ export function AdminPage() {
                   <div key={c.slug} className="rounded-2xl border border-[#19674D]/55 bg-white p-4 space-y-3">
                     <div className="flex items-center justify-between gap-2">
                       <input
+                        key={`${c.slug}-${c.name}`}
                         defaultValue={c.name}
                         onBlur={async (e) => {
                           const val = e.target.value.trim();
@@ -1127,6 +1159,7 @@ export function AdminPage() {
                         <div className="flex flex-wrap items-center gap-2">
                           <select
                             value={o.status}
+                            disabled={!hasPerm("orders:write")}
                             onChange={async (e) => {
                               try {
                                 await adminApi.updateOrder(o.id, { status: e.target.value });
@@ -1193,6 +1226,7 @@ export function AdminPage() {
                         />
                         <button
                           type="button"
+                          disabled={!hasPerm("orders:write")}
                           onClick={async () => {
                             try {
                               await adminApi.updateOrder(o.id, draft);
@@ -1241,7 +1275,7 @@ export function AdminPage() {
                     <input
                       required
                       value={newCouponCode}
-                      onChange={(e) => setNewCouponCode(e.target.value.toUpperCase())}
+                      onChange={(e) => setNewCouponCode(e.target.value.toUpperCase().replace(/[^A-Z0-9_-]/g, ""))}
                       placeholder="EID15"
                       className="mt-1 block h-10 rounded-xl border border-[#19674D]/55 bg-white px-3 text-sm uppercase"
                     />

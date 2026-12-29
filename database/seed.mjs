@@ -57,8 +57,9 @@ try {
     INSERT INTO products (
       id, name, slug, price, regular_price, on_sale, discount_percent,
       category_slug, category_name, thumbnail, rating, review_count,
-      in_stock, origin, default_variant, short_description, description
-    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+      in_stock, origin, default_variant, short_description, description,
+      is_bestseller, is_hero
+    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
   `);
 
   const insertVariant = db.prepare(`
@@ -75,6 +76,9 @@ try {
     INSERT INTO reviews (product_id, author, location, review_date, comment, rating, verified)
     VALUES (?, ?, ?, ?, ?, ?, ?)
   `);
+
+  const bestsellerIds = new Set([1058, 1271, 159, 155, 150, 145, 140, 1053]);
+  const heroIds = new Set([1058, 38, 62, 106, 1271, 132]);
 
   for (const p of products) {
     insertProduct.run(
@@ -94,7 +98,9 @@ try {
       p.origin || "বাংলাদেশ",
       p.default_variant || "৫০০ গ্রাম",
       p.short_description || "",
-      p.description || ""
+      p.description || "",
+      bestsellerIds.has(p.id) ? 1 : 0,
+      heroIds.has(p.id) ? 1 : 0
     );
     for (const v of p.variants || []) {
       insertVariant.run(p.id, v.label, v.price, v.regular_price);

@@ -2,11 +2,14 @@ import path from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import express from "express";
 import cors from "cors";
+import { loadEnvFiles } from "./utils/env.js";
 import { db } from "./db/database.js";
 import productsRouter from "./routes/products.js";
 import ordersRouter from "./routes/orders.js";
 import contactRouter from "./routes/contact.js";
 import adminRouter from "./routes/admin.js";
+
+loadEnvFiles();
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const uploadsDir = path.resolve(__dirname, "..", "..", "frontend", "public", "uploads");

@@ -28,6 +28,8 @@ export interface Product {
   rating: number;
   review_count: number;
   in_stock: boolean;
+  is_bestseller?: boolean;
+  is_hero?: boolean;
   short_description: string;
   description: string;
   origin: string;

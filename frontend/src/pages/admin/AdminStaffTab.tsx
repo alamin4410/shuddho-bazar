@@ -81,11 +81,17 @@ export function AdminStaffTab({
 
   const handleCreate = async (e: React.FormEvent) => {
     e.preventDefault();
+    const fullName = newFullName.trim();
+    const username = newUsername.trim().toLowerCase();
+    if (!fullName || !username) {
+      toast.error("সঠিক নাম ও ইউজারনেম লিখুন");
+      return;
+    }
     setCreating(true);
     try {
       await adminApi.createStaff({
-        fullName: newFullName.trim(),
-        username: newUsername.trim().toLowerCase(),
+        fullName,
+        username,
         role: newRole,
         password: newPassword,
       });
@@ -112,11 +118,16 @@ export function AdminStaffTab({
   const handleSaveEdit = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!editing) return;
+    const fullName = editFullName.trim();
+    if (!fullName) {
+      toast.error("পূর্ণ নাম খালি রাখা যাবে না");
+      return;
+    }
     setSavingEdit(true);
     try {
       const updatedId = editing.id;
       await adminApi.updateStaff(updatedId, {
-        fullName: editFullName.trim(),
+        fullName,
         role: editRole,
         ...(editPassword ? { password: editPassword } : {}),
       });

@@ -72,6 +72,7 @@ export function AccountPage() {
   const [statusFilter, setStatusFilter] = useState<"সব" | OrderStatus>("সব");
   const [orderSearch, setOrderSearch] = useState("");
   const [trackId, setTrackId] = useState(orders[0]?.id || "ORD-1042");
+  const [trackPhone, setTrackPhone] = useState("");
   const [copiedTracking, setCopiedTracking] = useState(false);
   const [cancellingId, setCancellingId] = useState<string | null>(null);
 
@@ -184,7 +185,8 @@ export function AccountPage() {
     if (!/^ORD-\d{4,}$/.test(trimmed)) return;
 
     const localMatch = orders.find((o) => o.id.toUpperCase() === trimmed);
-    const phoneForLookup = normalizeBdPhone(localMatch?.customer.phone || profile.phone);
+    const rawLookupPhone = trackPhone.trim() || localMatch?.customer.phone || profile.phone;
+    const phoneForLookup = normalizeBdPhone(rawLookupPhone);
     if (!phoneForLookup) return;
 
     const controller = new AbortController();
@@ -210,7 +212,7 @@ export function AccountPage() {
       clearTimeout(timer);
       controller.abort();
     };
-  }, [activeTab, trackId, profile.phone]);
+  }, [activeTab, trackId, trackPhone, profile.phone]);
 
   const handleReorder = (order: Order) => {
     const count = reorderOrder(order.id);
@@ -617,17 +619,32 @@ export function AccountPage() {
           <h2 className="sr-only">অর্ডার ট্র্যাকিং</h2>
           <div className="rounded-xl border border-[#19674D]/75 bg-mint-fine-grid p-6 space-y-6 shadow-sm">
             <div className="flex flex-col gap-3 sm:flex-row sm:items-end sm:justify-between">
-              <div className="space-y-2 flex-1 max-w-md">
-                <label htmlFor="account-track-id" className="block font-display text-lg font-bold text-ink">
-                  অর্ডার নম্বর দিয়ে লাইভ ট্র্যাকিং
-                </label>
-                <Input
-                  id="account-track-id"
-                  value={trackId}
-                  onChange={(e) => setTrackId(e.target.value)}
-                  placeholder="যেমন: ORD-1042"
-                  className="min-h-[44px] border-[#19674D]/35 bg-white/70 focus-visible:ring-[#19674D]"
-                />
+              <div className="flex flex-1 flex-col gap-3 sm:flex-row sm:items-end">
+                <div className="space-y-2 flex-1 max-w-xs">
+                  <label htmlFor="account-track-id" className="block font-display text-lg font-bold text-ink">
+                    অর্ডার নম্বর দিয়ে লাইভ ট্র্যাকিং
+                  </label>
+                  <Input
+                    id="account-track-id"
+                    value={trackId}
+                    onChange={(e) => setTrackId(e.target.value)}
+                    placeholder="যেমন: ORD-1042"
+                    className="min-h-[44px] border-[#19674D]/35 bg-white/70 focus-visible:ring-[#19674D]"
+                  />
+                </div>
+                <div className="space-y-2 w-full sm:w-48">
+                  <label htmlFor="account-track-phone" className="block text-xs font-bold text-[#2A4D40]">
+                    মোবাইল যাচাই (অন্য অর্ডার হলে)
+                  </label>
+                  <Input
+                    id="account-track-phone"
+                    type="tel"
+                    value={trackPhone}
+                    onChange={(e) => setTrackPhone(e.target.value)}
+                    placeholder="01XXXXXXXXX"
+                    className="min-h-[44px] border-[#19674D]/35 bg-white/70 focus-visible:ring-[#19674D]"
+                  />
+                </div>
               </div>
               <div className="flex flex-wrap gap-1.5">
                 {orders.slice(0, 5).map((o) => (

@@ -5,6 +5,12 @@ frontend/dist/
 .wrangler/
 frontend/.wrangler/
 .env
+.env.*
+!.env.example
+backend/.env
+backend/.env.*
+.dev.vars
+.dev.vars.*
 *.db-wal
 *.db-shm
 .DS_Store

@@ -914,5 +914,57 @@ describe("SQLite Integrity & Backend API", () => {
     assert.equal((await demoteSecond.json()).role, "cashier");
 
     await fetch(`${baseUrl}/api/admin/staff/${secondAdmin.id}`, { method: "DELETE", headers: bearerHdr });
+
+    // 9. 0% percent coupon & empty category name rejected (400)
+    const zeroCoupon = await fetch(`${baseUrl}/api/admin/coupons`, {
+      method: "POST",
+      headers: adminHeaders,
+      body: JSON.stringify({ code: "ZERO0", type: "percent", value: 0 }),
+    });
+    assert.equal(zeroCoupon.status, 400);
+
+    const emptyCatPatch = await fetch(`${baseUrl}/api/admin/categories/ghee`, {
+      method: "PATCH",
+      headers: adminHeaders,
+      body: JSON.stringify({ name: "   " }),
+    });
+    assert.equal(emptyCatPatch.status, 400);
+  });
+
+  it("loads .env files without overwriting process.env and fails closed in production without strong secrets", async () => {
+    const { loadEnvFiles } = await import("../src/utils/env.js");
+    const envTmpDir = fs.mkdtempSync(path.join(os.tmpdir(), "shuddho-env-"));
+    try {
+      const customEnvPath = path.join(envTmpDir, ".env");
+      fs.writeFileSync(
+        customEnvPath,
+        'ADMIN_API_KEY="from-file-ignored"\nSHUDDHO_TEST_ENV_VAR=\'loaded-from-env-file\'\n',
+      );
+      delete process.env.SHUDDHO_TEST_ENV_VAR;
+      loadEnvFiles([customEnvPath]);
+      assert.equal(process.env.SHUDDHO_TEST_ENV_VAR, "loaded-from-env-file");
+      assert.equal(process.env.ADMIN_API_KEY, "test-admin-secret");
+    } finally {
+      delete process.env.SHUDDHO_TEST_ENV_VAR;
+      fs.rmSync(envTmpDir, { recursive: true, force: true });
+    }
+
+    const prevNodeEnv = process.env.NODE_ENV;
+    const prevTokenSecret = process.env.ADMIN_TOKEN_SECRET;
+    const prevApiKey = process.env.ADMIN_API_KEY;
+    try {
+      const { getAdminKey, issueAdminToken } = await import("../src/middleware/adminAuth.js");
+      process.env.NODE_ENV = "production";
+      process.env.ADMIN_API_KEY = "shuddho-admin-dev";
+      process.env.ADMIN_TOKEN_SECRET = "shuddho-admin-dev";
+      assert.equal(getAdminKey(), null);
+      assert.throws(() => issueAdminToken({ id: 1, username: "admin", role: "admin" }));
+    } finally {
+      if (prevNodeEnv === undefined) delete process.env.NODE_ENV;
+      else process.env.NODE_ENV = prevNodeEnv;
+      if (prevTokenSecret === undefined) delete process.env.ADMIN_TOKEN_SECRET;
+      else process.env.ADMIN_TOKEN_SECRET = prevTokenSecret;
+      process.env.ADMIN_API_KEY = prevApiKey;
+    }
   });
 });

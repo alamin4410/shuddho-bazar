@@ -82,6 +82,9 @@ export function HomePage() {
     return counts;
   }, [products]);
 
+  const isBestSeller = (p: (typeof products)[number]) =>
+    p.is_bestseller !== undefined ? Boolean(p.is_bestseller) : BESTSELLER_IDS.has(p.id);
+
   const filteredProducts = useMemo(() => {
     const q = searchInput.trim().toLowerCase();
     return products.filter((p) => {
@@ -89,7 +92,7 @@ export function HomePage() {
         return false;
       }
       if (quickFilter === "sale" && !p.on_sale) return false;
-      if (quickFilter === "best" && !BESTSELLER_IDS.has(p.id) && !(p as { is_bestseller?: boolean }).is_bestseller) return false;
+      if (quickFilter === "best" && !isBestSeller(p)) return false;
       if (quickFilter === "new" && p.id < 140) return false;
       if (q) {
         const hay = `${p.name} ${p.origin} ${p.categories.join(" ")} ${p.category_slugs.join(" ")}`.toLowerCase();
@@ -106,10 +109,10 @@ export function HomePage() {
     safePage * ITEMS_PER_PAGE
   );
 
-  const shelfPool = useMemo(
-    () => products.filter((p) => BESTSELLER_IDS.has(p.id) || (p as { is_bestseller?: boolean }).is_bestseller),
-    [products]
-  );
+  const shelfPool = useMemo(() => {
+    const best = products.filter((p) => isBestSeller(p));
+    return best.length > 0 ? best : products.slice(0, 8);
+  }, [products]);
   const visibleShelf = useMemo(() => {
     if (shelfPool.length === 0) return [];
     const list = [];

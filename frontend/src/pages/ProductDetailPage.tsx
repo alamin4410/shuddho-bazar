@@ -31,17 +31,27 @@ export function ProductDetailPage() {
 
   const handleSubmitReview = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!product) return;
+    if (!product || revSubmitting) return;
+    const author = revAuthor.trim();
+    const comment = revComment.trim();
+    if (!author) {
+      toast.error("অনুগ্রহ করে আপনার নাম লিখুন।");
+      return;
+    }
+    if (!comment) {
+      toast.error("অনুগ্রহ করে আপনার মন্তব্য লিখুন।");
+      return;
+    }
     setRevSubmitting(true);
     try {
       const res = await fetch(`/api/products/${product.id}/reviews`, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
-          author: revAuthor,
-          location: revLocation || "বাংলাদেশ",
+          author,
+          location: revLocation.trim() || "বাংলাদেশ",
           rating: revRating,
-          comment: revComment,
+          comment,
         }),
       });
       const data = await res.json().catch(() => ({}));
@@ -147,11 +157,12 @@ export function ProductDetailPage() {
               />
             )}
           </div>
-          {product.images.length > 1 && (
-            <div className="flex gap-3">
-              {product.images
-                .filter((img) => img && img.trim() !== "")
-                .map((img, i) => (
+          {(() => {
+            const validImages = product.images.filter((img) => img && img.trim() !== "");
+            if (validImages.length <= 1) return null;
+            return (
+              <div className="flex gap-3">
+                {validImages.map((img, i) => (
                   <button
                     key={`${img}-${i}`}
                     type="button"
@@ -163,8 +174,9 @@ export function ProductDetailPage() {
                     <img src={img} alt={`${product.name} ${i + 1}`} className="h-full w-full object-cover" />
                   </button>
                 ))}
-            </div>
-          )}
+              </div>
+            );
+          })()}
         </div>
 
         {/* Product Info */}

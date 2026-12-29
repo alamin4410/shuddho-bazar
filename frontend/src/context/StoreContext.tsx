@@ -551,6 +551,29 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
           }));
         }
       }
+      if (appliedCouponRule?.code) {
+        const cpRes = await fetch("/api/coupons/validate", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ code: appliedCouponRule.code }),
+        });
+        const ct = cpRes.headers.get("content-type") || "";
+        if (ct.includes("application/json")) {
+          const cpData = await cpRes.json().catch(() => null);
+          if (cpData && cpData.offline !== true) {
+            if (cpRes.ok && cpData.ok && cpData.coupon) {
+              const couponType = cpData.coupon.type === "free_shipping" ? "free_shipping" : "percent";
+              setAppliedCouponRule({
+                code: String(cpData.coupon.code).trim().toUpperCase(),
+                type: couponType,
+                value: Math.max(0, Number(cpData.coupon.value) || 0),
+              });
+            } else if (cpRes.status === 404 || cpRes.status === 400) {
+              setAppliedCouponRule(null);
+            }
+          }
+        }
+      }
     } catch {
       // keep static fallback when offline
     }
@@ -825,8 +848,12 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
   };
 
   const cartCount = useMemo(
-    () => cart.reduce((sum, item) => sum + item.quantity, 0),
-    [cart],
+    () =>
+      cart.reduce((sum, item) => {
+        const exists = products.some((p) => p.id === item.productId);
+        return exists ? sum + item.quantity : sum;
+      }, 0),
+    [cart, products],
   );
 
   const subtotal = useMemo(() => {
@@ -1010,7 +1037,11 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
       if (!product || !product.in_stock) return;
       if (!Number.isFinite(item.quantity) || item.quantity < 1) return;
       const qty = Math.min(MAX_ITEM_QTY, Math.floor(item.quantity));
-      addToCart(item.productId, item.variantLabel, qty, false);
+      const resolvedVariant =
+        product.variants.length === 0 || product.variants.some((v) => v.label === item.variantLabel)
+          ? item.variantLabel
+          : product.default_variant || product.variants[0]?.label;
+      addToCart(item.productId, resolvedVariant, qty, false);
       added += qty;
     });
     return added;

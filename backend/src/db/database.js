@@ -2,7 +2,10 @@ import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { DatabaseSync } from "node:sqlite";
+import { loadEnvFiles } from "../utils/env.js";
 import { hashPassword } from "../utils/rbac.js";
+
+loadEnvFiles();
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const rawDbEnv = process.env.DATABASE_PATH;

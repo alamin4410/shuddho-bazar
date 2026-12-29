@@ -337,7 +337,8 @@ router.post("/categories", requirePermission("categories:write"), (req, res) => 
     ON CONFLICT(slug) DO UPDATE SET name = excluded.name, icon = excluded.icon, sort_order = excluded.sort_order
   `).run(slug, name, icon, sortOrder);
 
-  res.status(201).json(db.prepare("SELECT * FROM categories WHERE slug = ?").get(slug));
+  const created = db.prepare("SELECT * FROM categories WHERE slug = ?").get(slug);
+  res.status(201).json({ ...created, active: Boolean(created.active) });
 });
 
 router.patch("/categories/:slug", requirePermission("categories:write"), (req, res) => {
@@ -347,7 +348,8 @@ router.patch("/categories/:slug", requirePermission("categories:write"), (req, r
 
   const b = req.body || {};
   const name = String(b.name ?? existing.name).trim();
-  const icon = String(b.icon ?? existing.icon).trim();
+  if (!name) return res.status(400).json({ error: "ক্যাটাগরির নাম খালি রাখা যাবে না।" });
+  const icon = String(b.icon ?? existing.icon).trim() || "Leaf";
   const sortOrder = b.sort_order !== undefined ? Number(b.sort_order) : existing.sort_order;
   const active = b.active !== undefined ? (b.active ? 1 : 0) : existing.active;
 
@@ -372,7 +374,7 @@ router.post("/coupons", requirePermission("coupons:write"), (req, res) => {
   const b = req.body || {};
   const code = String(b.code ?? "").trim().toUpperCase().replace(/[^A-Z0-9_-]/g, "");
   const type = b.type === "free_shipping" ? "free_shipping" : "percent";
-  const value = type === "free_shipping" ? 0 : Math.min(100, Math.max(1, Math.round(Number(b.value) || 0)));
+  const value = type === "free_shipping" ? 0 : Math.min(100, Math.max(0, Math.round(Number(b.value) || 0)));
 
   if (!code) return res.status(400).json({ error: "সঠিক কুপন কোড লিখুন (যেমন: EID15)।" });
   if (type === "percent" && value <= 0) return res.status(400).json({ error: "ছাড়ের শতাংশ ১ থেকে ১০০-এর মধ্যে দিন।" });

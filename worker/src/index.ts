@@ -77,7 +77,12 @@ const PBKDF2_ITERATIONS = 100_000;
 function json(data: unknown, status = 200) {
   return new Response(JSON.stringify(data), {
     status,
-    headers: { "Content-Type": "application/json; charset=utf-8" },
+    headers: {
+      "Content-Type": "application/json; charset=utf-8",
+      "X-Content-Type-Options": "nosniff",
+      "X-Frame-Options": "SAMEORIGIN",
+      "Referrer-Policy": "strict-origin-when-cross-origin",
+    },
   });
 }
 
@@ -187,8 +192,22 @@ function isValidEmail(raw: unknown): boolean {
   return /^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(String(raw ?? "").trim());
 }
 
-function getAdminKey(env: Env): string {
-  return env.ADMIN_API_KEY || "shuddho-admin-dev";
+const DEV_FALLBACK_SECRET = "shuddho-admin-dev";
+
+function getAdminKey(env: Env): string | null {
+  const configured = String(env.ADMIN_API_KEY || "").trim();
+  if (!configured || configured === DEV_FALLBACK_SECRET || configured.length < 16) {
+    return null;
+  }
+  return configured;
+}
+
+function getTokenSecret(env: Env): string | null {
+  const configured = String(env.ADMIN_TOKEN_SECRET || "").trim();
+  if (configured && configured !== DEV_FALLBACK_SECRET && configured.length >= 16) {
+    return configured;
+  }
+  return getAdminKey(env);
 }
 
 async function hmacSign(secret: string, data: string): Promise<string> {
@@ -208,18 +227,23 @@ async function issueToken(
   env: Env,
   user: { id: number; username: string; role: string },
 ): Promise<{ token: string; expiresAt: number }> {
+  const secret = getTokenSecret(env);
+  if (!secret) {
+    throw new Error("Server secret is not configured");
+  }
   const expiresAt = Date.now() + 24 * 60 * 60 * 1000;
   const payloadBytes = new TextEncoder().encode(
     JSON.stringify({ sub: user.id, username: user.username, role: user.role, exp: expiresAt }),
   );
   const encoded = bytesToBase64Url(payloadBytes);
-  const sig = await hmacSign(env.ADMIN_TOKEN_SECRET || getAdminKey(env), encoded);
+  const sig = await hmacSign(secret, encoded);
   return { token: `${encoded}.${sig}`, expiresAt };
 }
 
 async function resolveAdminUser(req: Request, env: Env): Promise<AdminUser | null> {
   const keyHeader = req.headers.get("X-Admin-Key");
-  if (keyHeader && keyHeader === getAdminKey(env)) {
+  const expectedKey = getAdminKey(env);
+  if (keyHeader && expectedKey && timingSafeEqualStr(keyHeader, expectedKey)) {
     return {
       id: 0,
       username: "system",
@@ -230,12 +254,14 @@ async function resolveAdminUser(req: Request, env: Env): Promise<AdminUser | nul
     };
   }
 
+  const secret = getTokenSecret(env);
+  if (!secret) return null;
   const auth = req.headers.get("Authorization") || "";
   if (!auth.startsWith("Bearer ")) return null;
   const parts = auth.slice(7).trim().split(".");
   if (parts.length !== 2) return null;
   const [encoded, sig] = parts;
-  const expected = await hmacSign(env.ADMIN_TOKEN_SECRET || getAdminKey(env), encoded);
+  const expected = await hmacSign(secret, encoded);
   if (!timingSafeEqualStr(sig, expected)) return null;
 
   try {
@@ -406,7 +432,11 @@ export default {
     const method = request.method.toUpperCase();
 
     if (!pathname.startsWith("/api/")) {
-      return env.ASSETS.fetch(request);
+      const assetRes = await env.ASSETS.fetch(request);
+      const res = new Response(assetRes.body, assetRes);
+      res.headers.set("X-Content-Type-Options", "nosniff");
+      res.headers.set("Referrer-Policy", "strict-origin-when-cross-origin");
+      return res;
     }
 
     const db = env.DB;
@@ -817,9 +847,8 @@ export default {
         const maxRow = await db
           .prepare("SELECT MAX(CAST(SUBSTR(id, 5) AS INTEGER)) AS maxId FROM orders WHERE id GLOB 'ORD-[0-9]*'")
           .first<{ maxId: number | null }>();
-        const maxNum = Math.max(1042, Number(maxRow?.maxId) || 1042);
-        const nextNum = maxNum + 1;
-        const orderId = `ORD-${nextNum}`;
+        let nextNum = Math.max(1042, Number(maxRow?.maxId) || 1042) + 1;
+        let orderId = `ORD-${nextNum}`;
         const dateText = new Date().toLocaleDateString("bn-BD", { day: "numeric", month: "long", year: "numeric" });
         const nowTime = new Date().toLocaleTimeString("bn-BD", { hour: "2-digit", minute: "2-digit" });
         const timeline = JSON.stringify([
@@ -829,18 +858,38 @@ export default {
           { step: "ডেলিভারি সম্পন্ন", time: "অপেক্ষমান", detail: "আপনার ঠিকানায় পৌঁছে দেওয়া হবে", done: false },
         ]);
 
-        await db.prepare(
-          `INSERT INTO orders (id, order_date, status, subtotal, discount, shipping, total, coupon, customer_name, customer_phone, customer_email, customer_address, division, district, upazila, union_name, delivery_area, payment_method, payment_number, payment_trx_id, courier, tracking_code, estimated_delivery, timeline, note)
-           VALUES (?, ?, 'প্রক্রিয়াধীন', ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'Steadfast Express', ?, ?, ?, ?)`,
-        ).bind(
-          orderId, dateText, subtotal, discount, shipping, total, couponRow?.code || null,
-          customerName, phone, customerEmail, customerAddress,
-          division, district, upazila, unionName,
-          area, paymentMethod,
-          paymentMethod !== "cod" ? (paymentMethod === "card" ? paymentNumber : normalizeBdPhone(paymentNumber)) : "",
-          paymentMethod !== "cod" ? paymentTrxId : "",
-          `SF-BD-${894200 + nextNum}`, area === "dhaka" ? "২৪–৪৮ ঘণ্টা (ঢাকার ভেতরে)" : "২–৪ কর্মদিবস (ঢাকার বাইরে)", timeline, customerNote,
-        ).run();
+        let inserted = false;
+        for (let attempt = 0; attempt < 6; attempt++) {
+          orderId = `ORD-${nextNum}`;
+          try {
+            await db.prepare(
+              `INSERT INTO orders (id, order_date, status, subtotal, discount, shipping, total, coupon, customer_name, customer_phone, customer_email, customer_address, division, district, upazila, union_name, delivery_area, payment_method, payment_number, payment_trx_id, courier, tracking_code, estimated_delivery, timeline, note)
+               VALUES (?, ?, 'প্রক্রিয়াধীন', ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'Steadfast Express', ?, ?, ?, ?)`,
+            ).bind(
+              orderId, dateText, subtotal, discount, shipping, total, couponRow?.code || null,
+              customerName, phone, customerEmail, customerAddress,
+              division, district, upazila, unionName,
+              area, paymentMethod,
+              paymentMethod !== "cod" ? (paymentMethod === "card" ? paymentNumber : normalizeBdPhone(paymentNumber)) : "",
+              paymentMethod !== "cod" ? paymentTrxId : "",
+              `SF-BD-${894200 + nextNum}`, area === "dhaka" ? "২৪–৪৮ ঘণ্টা (ঢাকার ভেতরে)" : "২–৪ কর্মদিবস (ঢাকার বাইরে)", timeline, customerNote,
+            ).run();
+            inserted = true;
+            break;
+          } catch (insErr: any) {
+            if (String(insErr?.message || "").includes("UNIQUE") && attempt < 5) {
+              const latest = await db
+                .prepare("SELECT MAX(CAST(SUBSTR(id, 5) AS INTEGER)) AS maxId FROM orders WHERE id GLOB 'ORD-[0-9]*'")
+                .first<{ maxId: number | null }>();
+              nextNum = Math.max(nextNum + 1, (Number(latest?.maxId) || 1042) + 1);
+              continue;
+            }
+            throw insErr;
+          }
+        }
+        if (!inserted) {
+          return json({ error: "অর্ডার তৈরি করতে সমস্যা হয়েছে, অনুগ্রহ করে আবার চেষ্টা করুন।" }, 503);
+        }
 
         for (const it of resolvedItems) {
           await db.prepare("INSERT INTO order_items (order_id, product_id, name, variant_label, quantity, unit_price, thumbnail) VALUES (?, ?, ?, ?, ?, ?, ?)")
@@ -1169,11 +1218,17 @@ export default {
         }
         if (method === "PATCH") {
           const ex = await db.prepare("SELECT * FROM categories WHERE slug = ?").bind(slug).first<any>();
-          if (!ex) return json({ error: "Not found" }, 404);
+          if (!ex) return json({ error: "Category not found" }, 404);
           const b: any = await request.json().catch(() => ({}));
-          await db.prepare("UPDATE categories SET name=?, icon=?, active=? WHERE slug=?")
-            .bind(b.name ?? ex.name, b.icon ?? ex.icon, b.active === undefined ? ex.active : b.active ? 1 : 0, slug).run();
-          return json({ ok: true });
+          const name = String(b.name ?? ex.name).trim();
+          if (!name) return json({ error: "ক্যাটাগরির নাম খালি রাখা যাবে না।" }, 400);
+          const icon = String(b.icon ?? ex.icon).trim() || "Leaf";
+          const sortOrder = b.sort_order !== undefined ? Number(b.sort_order) : ex.sort_order;
+          const active = b.active === undefined ? ex.active : b.active ? 1 : 0;
+          await db.prepare("UPDATE categories SET name=?, icon=?, sort_order=?, active=? WHERE slug=?")
+            .bind(name, icon, sortOrder, active, slug).run();
+          const updated = await db.prepare("SELECT * FROM categories WHERE slug = ?").bind(slug).first<any>();
+          return json({ ...updated, active: Boolean(updated?.active) });
         }
       }
 
@@ -1265,9 +1320,15 @@ export default {
         if (auth.error) return auth.error;
         const { results } = await db.prepare("SELECT * FROM media_assets ORDER BY id DESC").all<any>();
         const builtin = [
-          "ghee-hd-1.jpg", "ghee-hd-2.jpg", "honey-1.jpg", "honey-2.jpg",
-          "tea-jar-1.jpg", "tea-loose-1.jpg", "dates-1.jpg", "cashews-1.jpg",
-          "almonds-1.jpg", "oil-1.jpg", "spices-hd-1.jpg", "serum-hd-1.jpg",
+          "almonds-1.jpg", "cashews-1.jpg", "chia-1.jpg", "chia-hd-1.jpg",
+          "dates-1.jpg", "dates-2.jpg", "ghee-1.jpg", "ghee-2.jpg", "ghee-3.jpg",
+          "ghee-hd-1.jpg", "ghee-hd-2.jpg", "ghee-hd-3.jpg",
+          "honey-1.jpg", "honey-2.jpg", "honey-3.jpg",
+          "oil-1.jpg", "oil-2.jpg", "serum-1.jpg", "serum-2.jpg",
+          "serum-hd-1.jpg", "serum-hd-2.jpg", "spices-1.jpg", "spices-2.jpg",
+          "spices-hd-1.jpg", "spices-hd-2.jpg", "tea-1.jpg", "tea-2.jpg",
+          "tea-3.jpg", "tea-herbal-1.jpg", "tea-jar-1.jpg", "tea-loose-1.jpg",
+          "tea-moringa-1.jpg", "tea-moringa-2.jpg",
         ].map((f) => ({ id: f, filename: f, url: `/images/hd/${f}`, source: "builtin" }));
         return json({ uploaded: (results || []).map((u) => ({ ...u, source: "uploaded" })), builtin });
       }
@@ -1284,8 +1345,8 @@ export default {
           return json({ error: "সমর্থিত ফরম্যাট: PNG, JPG, WEBP" }, 400);
         }
         const approxBytes = Math.floor((match[2].length * 3) / 4);
-        if (approxBytes > 4 * 1024 * 1024) {
-          return json({ error: "ছবির সাইজ সর্বোচ্চ ৪ মেগাবাইট হতে পারবে।" }, 400);
+        if (approxBytes > 1.5 * 1024 * 1024) {
+          return json({ error: "D1 ডাটাবেসে ছবির সাইজ সর্বোচ্চ ১.৫ মেগাবাইট হতে পারবে।" }, 400);
         }
         const filename = String(b.filename || `img-${Date.now()}.${match[1] === "jpeg" ? "jpg" : match[1]}`);
         await db.prepare("INSERT INTO media_assets (filename, url, size) VALUES (?, ?, ?)").bind(filename, b.dataUrl, approxBytes).run();

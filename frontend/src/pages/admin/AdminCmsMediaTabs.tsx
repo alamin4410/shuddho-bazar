@@ -446,9 +446,13 @@ export function AdminMediaTab() {
     }
   };
 
-  const copyUrl = (url: string) => {
-    navigator.clipboard?.writeText(url);
-    toast.success(`কপি হয়েছে: ${url}`);
+  const copyUrl = async (url: string) => {
+    try {
+      await navigator.clipboard.writeText(url);
+      toast.success(`কপি হয়েছে: ${url}`);
+    } catch {
+      toast.error("ক্লিপবোর্ডে কপি করা সম্ভব হয়নি");
+    }
   };
 
   return (
@@ -539,12 +543,18 @@ export function AdminInboxReviewsTab() {
 
   const handleAddReview = async (e: React.FormEvent) => {
     e.preventDefault();
+    const author = revAuthor.trim();
+    const comment = revComment.trim();
+    if (!author || !comment) {
+      toast.error("গ্রাহকের নাম এবং মন্তব্য লিখুন");
+      return;
+    }
     try {
       await adminApi.addReview(revProductId, {
-        author: revAuthor,
-        location: revLocation,
+        author,
+        location: revLocation.trim() || "ঢাকা",
         rating: revRating,
-        comment: revComment,
+        comment,
       });
       setRevAuthor("");
       setRevComment("");

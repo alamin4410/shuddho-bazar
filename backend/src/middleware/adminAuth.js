@@ -2,19 +2,51 @@ import crypto from "node:crypto";
 import { db } from "../db/database.js";
 import { getPermissionsForRole, hasPermission } from "../utils/rbac.js";
 
+const DEV_FALLBACK_SECRET = "shuddho-admin-dev";
+
+function isProductionEnv() {
+  return process.env.NODE_ENV === "production";
+}
+
+function timingSafeMatch(a, b) {
+  if (!a || !b) return false;
+  const aBuf = Buffer.from(String(a), "utf8");
+  const bBuf = Buffer.from(String(b), "utf8");
+  if (aBuf.length !== bBuf.length) return false;
+  return crypto.timingSafeEqual(aBuf, bBuf);
+}
+
 export function getAdminKey() {
-  return process.env.ADMIN_API_KEY || "shuddho-admin-dev";
+  const configured = String(process.env.ADMIN_API_KEY || "").trim();
+  if (isProductionEnv()) {
+    if (!configured || configured === DEV_FALLBACK_SECRET || configured.length < 16) {
+      return null;
+    }
+    return configured;
+  }
+  return configured || DEV_FALLBACK_SECRET;
 }
 
 export function getAdminPassword() {
-  return process.env.ADMIN_PASSWORD || getAdminKey();
+  return process.env.ADMIN_PASSWORD || getAdminKey() || "";
 }
 
 function getTokenSecret() {
-  return process.env.ADMIN_TOKEN_SECRET || getAdminKey();
+  const configured = String(process.env.ADMIN_TOKEN_SECRET || "").trim();
+  if (isProductionEnv()) {
+    if (!configured || configured === DEV_FALLBACK_SECRET || configured.length < 16) {
+      throw Object.assign(
+        new Error("Server configuration error: strong ADMIN_TOKEN_SECRET is required in production"),
+        { status: 500 },
+      );
+    }
+    return configured;
+  }
+  return configured || getAdminKey() || DEV_FALLBACK_SECRET;
 }
 
 export function issueAdminToken(user, ttlMs = 24 * 60 * 60 * 1000) {
+  const secret = getTokenSecret();
   const payload = {
     sub: user.id,
     username: user.username,
@@ -23,7 +55,7 @@ export function issueAdminToken(user, ttlMs = 24 * 60 * 60 * 1000) {
   };
   const encoded = Buffer.from(JSON.stringify(payload)).toString("base64url");
   const sig = crypto
-    .createHmac("sha256", getTokenSecret())
+    .createHmac("sha256", secret)
     .update(encoded)
     .digest("base64url");
   return { token: `${encoded}.${sig}`, expiresAt: payload.exp };
@@ -31,17 +63,21 @@ export function issueAdminToken(user, ttlMs = 24 * 60 * 60 * 1000) {
 
 export function verifyTokenPayload(token) {
   if (!token || typeof token !== "string") return null;
+  let secret;
+  try {
+    secret = getTokenSecret();
+  } catch {
+    return null;
+  }
   const parts = token.split(".");
   if (parts.length !== 2) return null;
   const [encoded, sig] = parts;
   const expectedSig = crypto
-    .createHmac("sha256", getTokenSecret())
+    .createHmac("sha256", secret)
     .update(encoded)
     .digest("base64url");
 
-  const sigBuf = Buffer.from(sig);
-  const expBuf = Buffer.from(expectedSig);
-  if (sigBuf.length !== expBuf.length || !crypto.timingSafeEqual(sigBuf, expBuf)) {
+  if (!timingSafeMatch(sig, expectedSig)) {
     return null;
   }
 
@@ -56,7 +92,8 @@ export function verifyTokenPayload(token) {
 
 export function resolveAdminUser(req) {
   const keyHeader = req.get("X-Admin-Key");
-  if (keyHeader && keyHeader === getAdminKey()) {
+  const expectedKey = getAdminKey();
+  if (keyHeader && expectedKey && timingSafeMatch(keyHeader, expectedKey)) {
     return {
       id: 0,
       username: "system",
