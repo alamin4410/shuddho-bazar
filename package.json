@@ -5,6 +5,7 @@
   "description": "শুদ্ধ বাজার (Shuddho Bazar) — Full-stack Organic Food E-Commerce & Admin Platform",
   "scripts": {
     "db:seed": "node database/seed.mjs",
+    "admin:reset": "node backend/src/reset-admin.js",
     "dev:backend": "npm --prefix backend run dev",
     "dev:frontend": "npm --prefix frontend run dev",
     "test:backend": "npm --prefix backend test",

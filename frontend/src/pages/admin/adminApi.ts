@@ -48,6 +48,9 @@ async function adminFetch<T>(url: string, options: RequestInit = {}): Promise<T>
 
   const res = await fetch(url, { ...options, headers });
   const data = await res.json().catch(() => ({}));
+  if (data?.offline === true) {
+    throw new Error("ব্যাকএন্ড API সার্ভারের সাথে সংযোগ পাওয়া যাচ্ছে না। অনুগ্রহ করে সার্ভার চালু আছে কিনা দেখুন।");
+  }
   if (!res.ok) {
     if (res.status === 401 && url !== "/api/admin/login" && url !== "/api/admin/change-password") {
       setAdminToken(null);

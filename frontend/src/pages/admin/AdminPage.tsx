@@ -87,6 +87,8 @@ export function AdminPage() {
   const [password, setPassword] = useState("");
   const [showPass, setShowPass] = useState(false);
   const [loginLoading, setLoginLoading] = useState(false);
+  const [loginError, setLoginError] = useState("");
+  const [loginFieldsReady, setLoginFieldsReady] = useState(false);
 
   const [passModalOpen, setPassModalOpen] = useState(false);
   const [currentPass, setCurrentPass] = useState("");
@@ -207,6 +209,7 @@ export function AdminPage() {
 
   const handleLogin = async (e: React.FormEvent) => {
     e.preventDefault();
+    setLoginError("");
     setLoginLoading(true);
     try {
       const res = await adminApi.login(username.trim(), password);
@@ -217,7 +220,9 @@ export function AdminPage() {
       toast.success(`${res.user.fullName} — প্যানেলে স্বাগতম!`);
       await Promise.all([loadAdminData(res.user), refreshSiteData()]);
     } catch (err: any) {
-      toast.error(err.message || "লগইন ব্যর্থ হয়েছে");
+      const msg = err.message || "লগইন ব্যর্থ হয়েছে";
+      setLoginError(msg);
+      toast.error(msg);
     } finally {
       setLoginLoading(false);
     }
@@ -476,6 +481,7 @@ export function AdminPage() {
       <div className="flex min-h-screen items-center justify-center px-4 py-12">
         <form
           onSubmit={handleLogin}
+          autoComplete="off"
           className="w-full max-w-md rounded-3xl border-2 border-[#19674D]/75 bg-mint-fine-grid p-8 shadow-xl space-y-5"
         >
           <div className="flex items-center gap-3">
@@ -489,16 +495,25 @@ export function AdminPage() {
           </div>
 
           <label className="block text-xs font-bold text-[#0D3326]">
-            ইউজারনেম (Username)
+            ইউজারনেম (Username — ইমেইল নয়)
             <div className="relative mt-1.5">
               <User className="pointer-events-none absolute left-3.5 top-1/2 h-4 w-4 -translate-y-1/2 text-[#2A4D40]" />
               <input
                 type="text"
+                name="shuddho_staff_handle"
                 required
-                autoComplete="username"
+                readOnly={!loginFieldsReady}
+                autoComplete="one-time-code"
+                data-lpignore="true"
+                data-1p-ignore="true"
+                onFocus={() => setLoginFieldsReady(true)}
+                onPointerDown={() => setLoginFieldsReady(true)}
                 value={username}
-                onChange={(e) => setUsername(e.target.value)}
-                placeholder="ইউজারনেম লিখুন..."
+                onChange={(e) => {
+                  setUsername(e.target.value);
+                  if (loginError) setLoginError("");
+                }}
+                placeholder="যেমন: admin"
                 className="h-11 w-full rounded-xl border border-[#19674D]/65 bg-white pl-10 pr-3.5 text-sm font-medium focus:border-[#0D3B2C] focus:outline-none"
               />
             </div>
@@ -509,10 +524,19 @@ export function AdminPage() {
             <div className="relative mt-1.5">
               <input
                 type={showPass ? "text" : "password"}
+                name="shuddho_staff_passkey"
                 required
-                autoComplete="current-password"
+                readOnly={!loginFieldsReady}
+                autoComplete="new-password"
+                data-lpignore="true"
+                data-1p-ignore="true"
+                onFocus={() => setLoginFieldsReady(true)}
+                onPointerDown={() => setLoginFieldsReady(true)}
                 value={password}
-                onChange={(e) => setPassword(e.target.value)}
+                onChange={(e) => {
+                  setPassword(e.target.value);
+                  if (loginError) setLoginError("");
+                }}
                 placeholder="পাসওয়ার্ড লিখুন..."
                 className="h-11 w-full rounded-xl border border-[#19674D]/65 bg-white pl-3.5 pr-10 text-sm font-medium focus:border-[#0D3B2C] focus:outline-none"
               />
@@ -526,6 +550,15 @@ export function AdminPage() {
               </button>
             </div>
           </label>
+
+          {loginError && (
+            <div
+              role="alert"
+              className="rounded-xl border border-red-300 bg-red-50 px-3.5 py-2.5 text-xs font-semibold text-red-800"
+            >
+              {loginError}
+            </div>
+          )}
 
           <button
             type="submit"
