@@ -416,11 +416,11 @@ function formatOrder(o: any, items: any[]) {
       note: o.note || undefined,
     },
     items: items.map((it) => ({
-      productId: it.product_id,
+      productId: it.product_id ?? it.productId,
       name: it.name,
-      variantLabel: it.variant_label,
+      variantLabel: it.variant_label ?? it.variantLabel,
       quantity: it.quantity,
-      unitPrice: it.unit_price,
+      unitPrice: it.unit_price ?? it.unitPrice,
       thumbnail: it.thumbnail || "",
     })),
     created_at: o.created_at,
@@ -435,7 +435,22 @@ export default {
 
     if (!pathname.startsWith("/api/")) {
       const assetRes = await env.ASSETS.fetch(request);
+      const ct = assetRes.headers.get("content-type") || "";
+      if (pathname.startsWith("/assets/") && ct.includes("text/html")) {
+        return new Response("Asset not found", {
+          status: 404,
+          headers: {
+            "Cache-Control": "no-store",
+            "X-Content-Type-Options": "nosniff",
+          },
+        });
+      }
       const res = new Response(assetRes.body, assetRes);
+      if (ct.includes("text/html")) {
+        res.headers.set("Cache-Control", "no-cache, must-revalidate");
+      } else if (pathname.startsWith("/assets/")) {
+        res.headers.set("Cache-Control", "public, max-age=31536000, immutable");
+      }
       res.headers.set("X-Content-Type-Options", "nosniff");
       res.headers.set("Referrer-Policy", "strict-origin-when-cross-origin");
       return res;
@@ -898,7 +913,11 @@ export default {
             .bind(orderId, it.productId, it.name, it.variantLabel, it.quantity, it.unitPrice, it.thumbnail).run();
         }
         const saved = await db.prepare("SELECT * FROM orders WHERE id = ?").bind(orderId).first();
-        return json({ ok: true, id: orderId, order: formatOrder(saved, resolvedItems) }, 201);
+        const { results: savedItems } = await db
+          .prepare("SELECT * FROM order_items WHERE order_id = ?")
+          .bind(orderId)
+          .all();
+        return json({ ok: true, id: orderId, order: formatOrder(saved, savedItems || resolvedItems) }, 201);
       }
 
       const ordMatch = pathname.match(/^\/api\/orders\/([^/]+)$/);
