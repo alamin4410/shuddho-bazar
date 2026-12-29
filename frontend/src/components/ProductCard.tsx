@@ -1,5 +1,5 @@
 import { Link, useNavigate } from "react-router-dom";
-import { Heart, Star } from "lucide-react";
+import { Eye, Heart, Star } from "lucide-react";
 import type { Product } from "@/data/products";
 import { useStore } from "@/context/StoreContext";
 import { formatBDT, toBengaliNumber } from "@/lib/utils";
@@ -11,7 +11,7 @@ interface ProductCardProps {
 const TOP_PICK_IDS = new Set([1058, 1271]);
 
 export function ProductCard({ product }: ProductCardProps) {
-  const { addToCart, toggleWishlist, isWishlisted } = useStore();
+  const { addToCart, toggleWishlist, isWishlisted, setQuickViewProduct } = useStore();
   const navigate = useNavigate();
   const wished = isWishlisted(product.id);
   const inStock = product.in_stock;
@@ -62,6 +62,16 @@ export function ProductCard({ product }: ProductCardProps) {
           }`}
         >
           <Heart className={`h-4 w-4 ${wished ? "fill-current" : ""}`} />
+        </button>
+
+        <button
+          type="button"
+          aria-label="দ্রুত দেখুন"
+          title="দ্রুত দেখুন"
+          onClick={() => setQuickViewProduct(product)}
+          className="absolute bottom-2.5 right-2.5 z-10 flex min-h-[44px] min-w-[44px] items-center justify-center rounded-full border border-[#19674D]/75 bg-white/95 text-[#0D3326] shadow-sm transition-colors hover:bg-[#E5F2EE]"
+        >
+          <Eye className="h-4 w-4" />
         </button>
       </div>
 

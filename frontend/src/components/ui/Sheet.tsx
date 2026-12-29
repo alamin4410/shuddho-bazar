@@ -4,8 +4,6 @@ import { X } from "lucide-react";
 import { cn } from "@/lib/utils";
 
 export const Sheet = DialogPrimitive.Root;
-export const SheetTrigger = DialogPrimitive.Trigger;
-export const SheetClose = DialogPrimitive.Close;
 
 export function SheetContent({
   className,

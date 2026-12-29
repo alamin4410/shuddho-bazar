@@ -15,5 +15,4 @@ CREATE TABLE IF NOT EXISTS admin_users (
 
 CREATE INDEX IF NOT EXISTS idx_admin_users_username ON admin_users(username);
 
-INSERT OR IGNORE INTO admin_users (username, full_name, role, password_hash, password_salt, active)
-VALUES ('admin', 'সুপার অ্যাডমিন', 'admin', 'MK1vPcDDGilmLPBtGe-eicfmSTa7vhIkjfS3Qf8wSMI', 'aNt9Y922LWH3aRarGGyR4A', 1);
+-- Initial super admin account is bootstrapped securely at runtime from environment secrets (ADMIN_INITIAL_PASSWORD / ADMIN_PASSWORD / ADMIN_API_KEY).

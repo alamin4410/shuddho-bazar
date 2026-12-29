@@ -1,10 +1,10 @@
-export interface ProductVariant {
+interface ProductVariant {
   label: string;
   price: number;
   regular_price: number;
 }
 
-export interface ProductReview {
+interface ProductReview {
   author: string;
   location: string;
   date: string;

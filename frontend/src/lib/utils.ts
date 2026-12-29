@@ -23,7 +23,7 @@ export function toBengaliNumber(value: number | string): string {
   return String(value).replace(/\d/g, (d) => BENGALI_DIGITS[Number(d)] ?? d);
 }
 
-export function toAsciiDigits(value: string): string {
+function toAsciiDigits(value: string): string {
   return String(value ?? "").replace(/[০-৯]/g, (ch) => BENGALI_TO_ASCII[ch] ?? ch);
 }
 
@@ -41,6 +41,11 @@ export function normalizeBdPhone(raw: string): string {
 
 export function isValidBdPhone(raw: string): boolean {
   return /^01[3-9]\d{8}$/.test(normalizeBdPhone(raw));
+}
+
+export function toWhatsAppBdPhone(raw: string): string | null {
+  const normalized = normalizeBdPhone(raw);
+  return /^01[3-9]\d{8}$/.test(normalized) ? `88${normalized}` : null;
 }
 
 export function isValidEmail(raw: string): boolean {

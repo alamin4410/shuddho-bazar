@@ -251,12 +251,12 @@ export function ShopPage() {
             </div>
 
             <div className="relative inline-flex min-h-[44px] items-center gap-1.5 rounded-full border border-[#19674D]/75 bg-paper px-3.5">
-              <SlidersHorizontal className="h-3.5 w-3.5 text-ink-muted" />
+              <SlidersHorizontal className="h-3.5 w-3.5 shrink-0 text-ink-muted" />
               <select
                 aria-label="সাজানোর ধরন"
                 value={sortBy}
                 onChange={(e) => handleSortChange(e.target.value as SortOption)}
-                className="min-h-[44px] cursor-pointer bg-transparent text-xs font-semibold text-ink focus:outline-none"
+                className="cursor-pointer bg-transparent py-0 text-xs font-semibold leading-normal text-ink focus:outline-none"
               >
                 <option value="featured">নির্বাচিত ক্রম</option>
                 <option value="price-asc">কম দাম থেকে বেশি</option>

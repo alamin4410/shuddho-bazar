@@ -27,10 +27,6 @@ export function getAdminKey() {
   return configured || DEV_FALLBACK_SECRET;
 }
 
-export function getAdminPassword() {
-  return process.env.ADMIN_PASSWORD || getAdminKey() || "";
-}
-
 function getTokenSecret() {
   const configured = String(process.env.ADMIN_TOKEN_SECRET || "").trim();
   if (isProductionEnv()) {
@@ -61,7 +57,7 @@ export function issueAdminToken(user, ttlMs = 24 * 60 * 60 * 1000) {
   return { token: `${encoded}.${sig}`, expiresAt: payload.exp };
 }
 
-export function verifyTokenPayload(token) {
+function verifyTokenPayload(token) {
   if (!token || typeof token !== "string") return null;
   let secret;
   try {
@@ -125,10 +121,6 @@ export function resolveAdminUser(req) {
   };
 }
 
-export function isAdminRequest(req) {
-  return Boolean(resolveAdminUser(req));
-}
-
 export function requireAuth(req, res, next) {
   const user = resolveAdminUser(req);
   if (!user) {
@@ -151,5 +143,3 @@ export function requirePermission(permission) {
     next();
   };
 }
-
-export const requireAdmin = requireAuth;

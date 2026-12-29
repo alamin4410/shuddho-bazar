@@ -24,7 +24,7 @@ import {
 } from "lucide-react";
 import { toast } from "sonner";
 import { type Order, type OrderStatus, useStore } from "@/context/StoreContext";
-import { formatBDT, isValidBdPhone, isValidEmail, normalizeBdPhone, toBengaliNumber } from "@/lib/utils";
+import { formatBDT, isValidBdPhone, isValidEmail, normalizeBdPhone, toBengaliNumber, toWhatsAppBdPhone } from "@/lib/utils";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/Tabs";
 import { Button } from "@/components/ui/Button";
 import { Input } from "@/components/ui/Input";
@@ -57,6 +57,7 @@ export function AccountPage() {
     orders,
     profile,
     addresses,
+    siteSettings,
     loyaltyPoints,
     setInvoiceOrder,
     reorderOrder,
@@ -68,10 +69,12 @@ export function AccountPage() {
     setDefaultAddress,
   } = useStore();
 
+  const supportWaNumber = toWhatsAppBdPhone(siteSettings.brand.phone) || "8801712345678";
+
   const [activeTab, setActiveTab] = useState("orders");
   const [statusFilter, setStatusFilter] = useState<"সব" | OrderStatus>("সব");
   const [orderSearch, setOrderSearch] = useState("");
-  const [trackId, setTrackId] = useState(orders[0]?.id || "ORD-1042");
+  const [trackId, setTrackId] = useState(orders[0]?.id || "");
   const [trackPhone, setTrackPhone] = useState("");
   const [copiedTracking, setCopiedTracking] = useState(false);
   const [cancellingId, setCancellingId] = useState<string | null>(null);
@@ -760,8 +763,8 @@ export function AccountPage() {
                           </button>
                         </div>
                         <a
-                          href={`https://wa.me/8801712345678?text=${encodeURIComponent(
-                            `হ্যালো শুদ্ধ বাজার, আমার অর্ডার ${trackedOrder.id} সম্পর্কে জানতে চাই।`,
+                          href={`https://wa.me/${supportWaNumber}?text=${encodeURIComponent(
+                            `হ্যালো ${siteSettings.brand.name}, আমার অর্ডার ${trackedOrder.id} সম্পর্কে জানতে চাই।`,
                           )}`}
                           target="_blank"
                           rel="noopener noreferrer"
@@ -792,9 +795,9 @@ export function AccountPage() {
                   {profile.name.trim().charAt(0) || "শ"}
                 </div>
                 <div>
-                  <h2 className="font-display text-xl font-bold text-ink">{profile.name}</h2>
+                  <h2 className="font-display text-xl font-bold text-ink">{profile.name || "অতিথি গ্রাহক"}</h2>
                   <p className="text-xs font-semibold text-[#2A4D40]">
-                    {profile.phone} {profile.email ? `• ${profile.email}` : ""}
+                    {profile.phone || "মোবাইল যোগ করা হয়নি"} {profile.email ? `• ${profile.email}` : ""}
                   </p>
                 </div>
               </div>
@@ -860,11 +863,11 @@ export function AccountPage() {
               <div className="mt-4 grid grid-cols-1 gap-3 text-sm sm:grid-cols-3">
                 <div className="rounded-lg border border-[#19674D]/35 bg-mint-fine-grid-soft p-3">
                   <p className="text-xs text-[#2A4D40]">গ্রাহকের নাম</p>
-                  <p className="mt-0.5 font-bold text-ink">{profile.name}</p>
+                  <p className="mt-0.5 font-bold text-ink">{profile.name || "দেওয়া হয়নি"}</p>
                 </div>
                 <div className="rounded-lg border border-[#19674D]/35 bg-mint-fine-grid-soft p-3">
                   <p className="text-xs text-[#2A4D40]">মোবাইল নম্বর</p>
-                  <p className="mt-0.5 font-bold text-ink">{profile.phone}</p>
+                  <p className="mt-0.5 font-bold text-ink">{profile.phone || "দেওয়া হয়নি"}</p>
                 </div>
                 <div className="rounded-lg border border-[#19674D]/35 bg-mint-fine-grid-soft p-3">
                   <p className="text-xs text-[#2A4D40]">ইমেইল</p>

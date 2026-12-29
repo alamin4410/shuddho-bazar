@@ -2,7 +2,7 @@ import crypto from "node:crypto";
 
 export const VALID_ROLES = ["admin", "manager", "moderator", "cashier"];
 
-export const ROLE_PERMISSIONS = {
+const ROLE_PERMISSIONS = {
   admin: [
     "analytics:read",
     "products:write",
@@ -55,7 +55,7 @@ export const ROLE_PERMISSIONS = {
   ],
 };
 
-export const PBKDF2_ITERATIONS = 100_000;
+const PBKDF2_ITERATIONS = 100_000;
 
 export function getPermissionsForRole(role) {
   return ROLE_PERMISSIONS[role] ? [...ROLE_PERMISSIONS[role]] : [];

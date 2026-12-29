@@ -11,7 +11,7 @@ const BENGALI_TO_ASCII = {
   "৯": "9",
 };
 
-export function toAsciiDigits(value) {
+function toAsciiDigits(value) {
   return String(value ?? "").replace(/[০-৯]/g, (ch) => BENGALI_TO_ASCII[ch] ?? ch);
 }
 

@@ -89,7 +89,7 @@ if (catCount === 0) {
 }
 
 // Default site settings (CMS)
-export const DEFAULT_SITE_SETTINGS = {
+const DEFAULT_SITE_SETTINGS = {
   brand: {
     name: "শুদ্ধ বাজার",
     tagline: "প্রান্তিক খামারি ও উৎপাদকদের কাছ থেকে সরাসরি সংগৃহীত খাঁটি ও প্রাকৃতিক খাদ্যপণ্য।",

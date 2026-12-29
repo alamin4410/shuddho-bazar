@@ -77,22 +77,26 @@ router.get("/", (req, res) => {
   res.json({ count: result.length, products: result });
 });
 
+function getProductById(id) {
+  const row = db.prepare("SELECT * FROM products WHERE id = ?").get(id);
+  if (!row) return null;
+  const variantsStmt = db.prepare("SELECT label, price, regular_price FROM product_variants WHERE product_id = ?");
+  const imagesStmt = db.prepare("SELECT url FROM images WHERE product_id = ? ORDER BY sort_order ASC, id ASC");
+  const reviewsStmt = db.prepare(
+    "SELECT id, author, location, review_date AS date, comment, rating, verified FROM reviews WHERE product_id = ? ORDER BY id ASC"
+  );
+  return formatProduct(row, variantsStmt, imagesStmt, reviewsStmt);
+}
+
 router.get("/:id", (req, res) => {
   const id = Number(req.params.id);
   if (!Number.isInteger(id) || id <= 0) {
     return res.status(400).json({ error: "Invalid product ID" });
   }
 
-  const row = db.prepare("SELECT * FROM products WHERE id = ?").get(id);
-  if (!row) return res.status(404).json({ error: "Product not found" });
-
-  const variantsStmt = db.prepare("SELECT label, price, regular_price FROM product_variants WHERE product_id = ?");
-  const imagesStmt = db.prepare("SELECT url FROM images WHERE product_id = ? ORDER BY sort_order ASC, id ASC");
-  const reviewsStmt = db.prepare(
-    "SELECT id, author, location, review_date AS date, comment, rating, verified FROM reviews WHERE product_id = ? ORDER BY id ASC"
-  );
-
-  res.json(formatProduct(row, variantsStmt, imagesStmt, reviewsStmt));
+  const product = getProductById(id);
+  if (!product) return res.status(404).json({ error: "Product not found" });
+  res.json(product);
 });
 
 function makeSlug(name, id) {
@@ -174,11 +178,7 @@ router.post("/", requirePermission("products:write"), (req, res) => {
 
     db.exec("COMMIT");
 
-    const row = db.prepare("SELECT * FROM products WHERE id = ?").get(newId);
-    const variantsStmt = db.prepare("SELECT label, price, regular_price FROM product_variants WHERE product_id = ?");
-    const imagesStmt = db.prepare("SELECT url FROM images WHERE product_id = ? ORDER BY sort_order ASC, id ASC");
-    const reviewsStmt = db.prepare("SELECT id, author, location, review_date AS date, comment, rating, verified FROM reviews WHERE product_id = ? ORDER BY id ASC");
-    res.status(201).json(formatProduct(row, variantsStmt, imagesStmt, reviewsStmt));
+    res.status(201).json(getProductById(newId));
   } catch (err) {
     try { db.exec("ROLLBACK"); } catch { /* ignore */ }
     res.status(500).json({ error: err.message || "পণ্য সংরক্ষণ করা যায়নি" });
@@ -253,11 +253,7 @@ router.put("/:id", requirePermission("products:write"), (req, res) => {
 
     db.exec("COMMIT");
 
-    const row = db.prepare("SELECT * FROM products WHERE id = ?").get(id);
-    const variantsStmt = db.prepare("SELECT label, price, regular_price FROM product_variants WHERE product_id = ?");
-    const imagesStmt = db.prepare("SELECT url FROM images WHERE product_id = ? ORDER BY sort_order ASC, id ASC");
-    const reviewsStmt = db.prepare("SELECT id, author, location, review_date AS date, comment, rating, verified FROM reviews WHERE product_id = ? ORDER BY id ASC");
-    res.json(formatProduct(row, variantsStmt, imagesStmt, reviewsStmt));
+    res.json(getProductById(id));
   } catch (err) {
     try { db.exec("ROLLBACK"); } catch { /* ignore */ }
     res.status(500).json({ error: err.message || "পণ্য আপডেট করা যায়নি" });
@@ -278,11 +274,7 @@ router.patch("/:id", requirePermission("products:write"), (req, res) => {
   db.prepare("UPDATE products SET in_stock = ?, is_bestseller = ?, is_hero = ? WHERE id = ?")
     .run(inStock, isBestseller, isHero, id);
 
-  const row = db.prepare("SELECT * FROM products WHERE id = ?").get(id);
-  const variantsStmt = db.prepare("SELECT label, price, regular_price FROM product_variants WHERE product_id = ?");
-  const imagesStmt = db.prepare("SELECT url FROM images WHERE product_id = ? ORDER BY sort_order ASC, id ASC");
-  const reviewsStmt = db.prepare("SELECT id, author, location, review_date AS date, comment, rating, verified FROM reviews WHERE product_id = ? ORDER BY id ASC");
-  res.json(formatProduct(row, variantsStmt, imagesStmt, reviewsStmt));
+  res.json(getProductById(id));
 });
 
 router.delete("/:id", requirePermission("products:write"), (req, res) => {

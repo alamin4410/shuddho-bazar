@@ -84,9 +84,9 @@ export function Header() {
       ref={searchContainerRef}
       className="sticky top-0 z-40 border-b-2 border-[#2A8C6A] bg-[#0D3B2C]/95 text-[#F2FAF7] shadow-[0_4px_20px_rgba(7,38,28,0.18)] backdrop-blur-sm no-print"
     >
-      <div className="mx-auto flex h-16 max-w-7xl items-center justify-between gap-1 px-1.5 min-[360px]:gap-2 min-[360px]:px-3 sm:gap-4 sm:px-6 lg:px-8">
+      <div className="mx-auto flex h-16 max-w-7xl items-center justify-between gap-1 px-1.5 min-[400px]:gap-2 min-[400px]:px-3 sm:gap-4 sm:px-6 lg:px-8">
         {/* Left: Mobile Menu + Brand */}
-        <div className="flex min-w-0 shrink-0 items-center gap-1 min-[360px]:gap-2 sm:gap-3">
+        <div className="flex min-w-0 shrink-0 items-center gap-1 min-[400px]:gap-2 sm:gap-3">
           <button
             type="button"
             aria-label="মেনু খুলুন"
@@ -101,10 +101,10 @@ export function Header() {
           </button>
 
           <Link to="/" className="inline-flex min-h-[44px] shrink-0 items-center gap-1.5 sm:gap-2.5">
-            <span className="hidden min-[375px]:flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-[#E2F1EC] text-[#0D3B2C] sm:h-9 sm:w-9">
+            <span className="hidden min-[420px]:flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-[#E2F1EC] text-[#0D3B2C] sm:h-9 sm:w-9">
               <Sprout className="h-4 w-4 sm:h-5 sm:w-5" />
             </span>
-            <span className="whitespace-nowrap font-display text-[15px] min-[360px]:text-lg font-bold tracking-tight text-[#F2FAF7] sm:text-xl">
+            <span className="whitespace-nowrap font-display text-[15px] min-[400px]:text-lg font-bold tracking-tight text-[#F2FAF7] sm:text-xl">
               {siteSettings.brand.name}
             </span>
           </Link>
@@ -131,7 +131,7 @@ export function Header() {
         </nav>
 
         {/* Right: Search, Account, Wishlist, Pill Cart */}
-        <div className="flex shrink-0 items-center gap-0.5 min-[360px]:gap-1 sm:gap-2">
+        <div className="flex shrink-0 items-center gap-0.5 min-[400px]:gap-1 sm:gap-2">
           <button
             type="button"
             aria-label={searchOpen ? "অনুসন্ধান বন্ধ করুন" : "পণ্য খুঁজুন"}
@@ -178,7 +178,7 @@ export function Header() {
             type="button"
             aria-label="কার্ট খুলুন"
             onClick={() => setIsCartOpen(true)}
-            className="relative inline-flex min-h-[44px] min-w-[44px] items-center justify-center gap-1 rounded-full border border-[#3FA882]/80 bg-[#175742] px-1.5 text-sm font-semibold text-[#F2FAF7] hover:border-[#68C4A3] hover:bg-[#1E6D52] min-[360px]:px-2.5 sm:gap-2 sm:px-3.5 transition-colors"
+            className="relative inline-flex min-h-[44px] min-w-[44px] items-center justify-center gap-1 rounded-full border border-[#3FA882]/80 bg-[#175742] px-1.5 text-sm font-semibold text-[#F2FAF7] hover:border-[#68C4A3] hover:bg-[#1E6D52] min-[400px]:px-2.5 sm:gap-2 sm:px-3.5 transition-colors"
           >
             <ShoppingBag className="h-4 w-4 shrink-0 text-[#9EE0C7]" />
             <span className="hidden sm:inline">কার্ট</span>

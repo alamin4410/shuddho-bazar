@@ -3,6 +3,7 @@ interface Env {
   ASSETS: Fetcher;
   ADMIN_API_KEY?: string;
   ADMIN_PASSWORD?: string;
+  ADMIN_INITIAL_PASSWORD?: string;
   ADMIN_TOKEN_SECRET?: string;
 }
 
@@ -193,6 +194,7 @@ function isValidEmail(raw: unknown): boolean {
 }
 
 const DEV_FALLBACK_SECRET = "shuddho-admin-dev";
+const loginAttempts = new Map<string, { count: number; resetAt: number }>();
 
 function getAdminKey(env: Env): string | null {
   const configured = String(env.ADMIN_API_KEY || "").trim();
@@ -1019,6 +1021,22 @@ export default {
 
       // Admin Auth: Username/Password Login, Verify, Change Password
       if (pathname === "/api/admin/login" && method === "POST") {
+        const ip = request.headers.get("CF-Connecting-IP") || request.headers.get("X-Forwarded-For") || "worker";
+        const now = Date.now();
+        if (loginAttempts.size > 500) {
+          for (const [k, v] of loginAttempts) {
+            if (now > v.resetAt) loginAttempts.delete(k);
+          }
+        }
+        const entry = loginAttempts.get(ip) || { count: 0, resetAt: now + 60_000 };
+        if (now > entry.resetAt) {
+          entry.count = 0;
+          entry.resetAt = now + 60_000;
+        }
+        if (entry.count >= 15) {
+          return json({ error: "অনেকবার ভুল চেষ্টা করা হয়েছে। ১ মিনিট পর আবার চেষ্টা করুন।" }, 429);
+        }
+
         const b: any = await request.json().catch(() => ({}));
         const username = normalizeUsername(b.username);
         const password = String(b.password ?? "");
@@ -1026,14 +1044,28 @@ export default {
           return json({ error: "ইউজারনেম এবং পাসওয়ার্ড উভয়ই লিখুন।" }, 400);
         }
 
-        const user = await db.prepare("SELECT * FROM admin_users WHERE username = ?").bind(username).first<any>();
+        let user = await db.prepare("SELECT * FROM admin_users WHERE username = ?").bind(username).first<any>();
+        if (!user && username === "admin") {
+          const cnt = await db.prepare("SELECT COUNT(*) AS c FROM admin_users").first<{ c: number }>();
+          const bootstrapPw = String(env.ADMIN_INITIAL_PASSWORD || env.ADMIN_PASSWORD || env.ADMIN_API_KEY || "").trim();
+          if ((cnt?.c || 0) === 0 && bootstrapPw.length >= 8 && bootstrapPw !== DEV_FALLBACK_SECRET && timingSafeEqualStr(password, bootstrapPw)) {
+            const { salt, hash } = await hashPassword(bootstrapPw);
+            await db.prepare(
+              "INSERT OR IGNORE INTO admin_users (username, full_name, role, password_hash, password_salt, active) VALUES ('admin', 'সুপার অ্যাডমিন', 'admin', ?, ?, 1)",
+            ).bind(hash, salt).run();
+            user = await db.prepare("SELECT * FROM admin_users WHERE username = ?").bind("admin").first<any>();
+          }
+        }
         if (!user || !(await verifyPassword(password, user.password_salt, user.password_hash))) {
+          entry.count += 1;
+          loginAttempts.set(ip, entry);
           return json({ error: "ভুল ইউজারনেম বা পাসওয়ার্ড।" }, 401);
         }
         if (user.active !== 1) {
           return json({ error: "আপনার অ্যাকাউন্টটি নিষ্ক্রিয় করা হয়েছে। সুপার অ্যাডমিনের সাথে যোগাযোগ করুন।" }, 403);
         }
 
+        loginAttempts.delete(ip);
         await db.prepare("UPDATE admin_users SET last_login_at = datetime('now') WHERE id = ?").bind(user.id).run();
         const issued = await issueToken(env, user);
         return json({

@@ -2,13 +2,13 @@ import React, { createContext, useContext, useEffect, useMemo, useRef, useState 
 import { PRODUCTS, type Product } from "@/data/products";
 import { normalizeBdPhone, toBengaliNumber } from "@/lib/utils";
 
-export interface CartItem {
+interface CartItem {
   productId: number;
   variantLabel: string;
   quantity: number;
 }
 
-export interface OrderItem {
+interface OrderItem {
   productId: number;
   name: string;
   variantLabel: string;
@@ -35,20 +35,20 @@ export interface OrderCustomer {
 
 export type OrderStatus = "প্রক্রিয়াধীন" | "পাঠানো হয়েছে" | "ডেলিভারি সম্পন্ন" | "বাতিল";
 
-export interface OrderTimelineEvent {
+interface OrderTimelineEvent {
   step: string;
   time: string;
   detail: string;
   done: boolean;
 }
 
-export interface CustomerProfile {
+interface CustomerProfile {
   name: string;
   phone: string;
   email: string;
 }
 
-export interface SavedAddress {
+interface SavedAddress {
   id: string;
   label: "বাসা" | "অফিস" | "অন্যান্য";
   street: string;
@@ -81,13 +81,13 @@ export interface Order {
   timeline?: OrderTimelineEvent[];
 }
 
-export interface CouponRule {
+interface CouponRule {
   code: string;
   type: "percent" | "free_shipping";
   value: number;
 }
 
-export interface SiteCategory {
+interface SiteCategory {
   slug: string;
   name: string;
   icon: string;
@@ -136,7 +136,7 @@ export interface SiteSettings {
   };
 }
 
-export const DEFAULT_SITE_SETTINGS: SiteSettings = {
+const DEFAULT_SITE_SETTINGS: SiteSettings = {
   brand: {
     name: "শুদ্ধ বাজার",
     tagline: "প্রান্তিক খামারি ও উৎপাদকদের কাছ থেকে সরাসরি সংগৃহীত খাঁটি ও প্রাকৃতিক খাদ্যপণ্য।",
@@ -182,7 +182,7 @@ export const DEFAULT_SITE_SETTINGS: SiteSettings = {
   },
 };
 
-export const DEFAULT_CATEGORIES: SiteCategory[] = [
+const DEFAULT_CATEGORIES: SiteCategory[] = [
   { slug: "ghee", name: "খাঁটি ঘি", icon: "Droplets", sort_order: 1, active: true },
   { slug: "oil", name: "ঘানি ভাঙা তেল", icon: "Sprout", sort_order: 2, active: true },
   { slug: "honey", name: "প্রাকৃতিক মধু", icon: "Sparkles", sort_order: 3, active: true },
@@ -257,74 +257,10 @@ const VALID_ORDER_STATUSES = new Set<OrderStatus>([
 ]);
 const VALID_ADDRESS_LABELS = new Set(["বাসা", "অফিস", "অন্যান্য"]);
 
-const DEFAULT_PROFILE: CustomerProfile = {
-  name: "রাশেদুল করিম",
-  phone: "01712-345678",
-  email: "rashed@example.com",
-};
-
-const DEFAULT_ADDRESSES: SavedAddress[] = [
-  {
-    id: "addr-1",
-    label: "বাসা",
-    street: "বাড়ি ১৪, রোড ৬, সাভার, ঢাকা-১৩৪০",
-    divisionId: "6",
-    districtId: "47",
-    upazilaId: "365",
-    unionId: "3271",
-    divisionBn: "ঢাকা",
-    districtBn: "ঢাকা",
-    upazilaBn: "সাভার",
-    unionBn: "সাভার",
-    area: "dhaka",
-    isDefault: true,
-  },
-];
-
-const SEEDED_ORDER: Order = {
-  id: "ORD-1042",
-  date: "১৮ ডিসেম্বর, ২০২৬",
-  status: "ডেলিভারি সম্পন্ন",
-  courier: "Steadfast Express",
-  trackingCode: "SF-BD-894210",
-  estimatedDelivery: "ডেলিভারি সম্পন্ন (২০ ডিসেম্বর, ২০২৬)",
-  timeline: [
-    { step: "অর্ডার গৃহীত", time: "১৮ ডিসেম্বর, ১০:১৫ AM", detail: "আপনার অর্ডার সফলভাবে নিশ্চিত হয়েছে", done: true },
-    { step: "প্রস্তুত হচ্ছে", time: "১৮ ডিসেম্বর, ০২:৩০ PM", detail: "মান যাচাই ও ইকো-ফ্রেন্ডলি প্যাকেজিং সম্পন্ন", done: true },
-    { step: "কুরিয়ারে হস্তান্তর", time: "১৯ ডিসেম্বর, ০৯:৪৫ AM", detail: "Steadfast Express হাব-এ প্রেরণ করা হয়েছে", done: true },
-    { step: "ডেলিভারি সম্পন্ন", time: "২০ ডিসেম্বর, ০৩:১০ PM", detail: "গ্রাহকের ঠিকানায় নিরাপদে পৌঁছে দেওয়া হয়েছে", done: true },
-  ],
-  items: [
-    {
-      productId: 1058,
-      name: "পাবনা ডেইরি বিশুদ্ধ ঘি",
-      variantLabel: "৫০০ গ্রাম",
-      quantity: 1,
-      unitPrice: 560,
-      thumbnail: "/images/hd/ghee-hd-1.jpg",
-    },
-    {
-      productId: 1271,
-      name: "প্রিমিয়াম চা - 1KG",
-      variantLabel: "১ কেজি",
-      quantity: 2,
-      unitPrice: 500,
-      thumbnail: "/images/hd/tea-jar-1.jpg",
-    },
-  ],
-  subtotal: 1560,
-  discount: 156,
-  shipping: 60,
-  total: 1464,
-  coupon: "SHUDDHO10",
-  customer: {
-    name: "রাশেদুল করিম",
-    phone: "01711223344",
-    email: "rashed@example.com",
-    address: "বাড়ি ১৪, রোড ৬, ধানমন্ডি, ঢাকা-১২০৫",
-    area: "dhaka",
-    paymentMethod: "bkash",
-  },
+const EMPTY_PROFILE: CustomerProfile = {
+  name: "",
+  phone: "",
+  email: "",
 };
 
 function isPlainObject(value: unknown): value is Record<string, unknown> {
@@ -387,29 +323,14 @@ function validateProfile(parsed: unknown): CustomerProfile | null {
 
 function validateAddresses(parsed: unknown): SavedAddress[] | null {
   if (!Array.isArray(parsed)) return null;
-  const valid = parsed
-    .filter((a): a is SavedAddress => {
-      if (!isPlainObject(a)) return false;
-      if (typeof a.id !== "string" || !a.id.trim()) return false;
-      if (typeof a.label !== "string" || !VALID_ADDRESS_LABELS.has(a.label)) return false;
-      if (typeof a.street !== "string" || !a.street.trim()) return false;
-      if (a.area !== "dhaka" && a.area !== "outside") return false;
-      return true;
-    })
-    .map((a) => {
-      if (a.id === "addr-1" && !a.divisionId) {
-        return {
-          ...DEFAULT_ADDRESSES[0],
-          ...a,
-          divisionId: DEFAULT_ADDRESSES[0].divisionId,
-          districtId: DEFAULT_ADDRESSES[0].districtId,
-          upazilaId: DEFAULT_ADDRESSES[0].upazilaId,
-          unionId: DEFAULT_ADDRESSES[0].unionId,
-        };
-      }
-      return a;
-    });
-  return valid.length > 0 ? valid : DEFAULT_ADDRESSES;
+  return parsed.filter((a): a is SavedAddress => {
+    if (!isPlainObject(a)) return false;
+    if (typeof a.id !== "string" || !a.id.trim()) return false;
+    if (typeof a.label !== "string" || !VALID_ADDRESS_LABELS.has(a.label)) return false;
+    if (typeof a.street !== "string" || !a.street.trim()) return false;
+    if (a.area !== "dhaka" && a.area !== "outside") return false;
+    return true;
+  });
 }
 
 function validateOrders(parsed: unknown): Order[] | null {
@@ -458,7 +379,7 @@ function validateOrders(parsed: unknown): Order[] | null {
     }
     return true;
   });
-  return valid.length > 0 ? valid : [SEEDED_ORDER];
+  return valid;
 }
 
 function deduplicateOrders(list: Order[]): Order[] {
@@ -503,6 +424,18 @@ function readInitialCouponRule(): CouponRule | null {
 export function getVariantPrice(product: Product, variantLabel: string): number {
   const variant = product.variants.find((v) => v.label === variantLabel);
   return variant ? variant.price : product.price;
+}
+
+async function readApiJson(res: Response): Promise<{ offline: boolean; data: any }> {
+  const contentType = res.headers.get("content-type") || "";
+  if (!contentType.includes("application/json")) {
+    return { offline: true, data: null };
+  }
+  const data = await res.json();
+  if (data?.offline === true) {
+    return { offline: true, data };
+  }
+  return { offline: false, data };
 }
 
 const StoreContext = createContext<StoreContextValue | undefined>(undefined);
@@ -589,30 +522,14 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
   const [wishlist, setWishlist] = useState<number[]>(() =>
     readStorage<number[]>(WISHLIST_KEY, [], validateWishlist),
   );
-  const [orders, setOrders] = useState<Order[]>(() => {
-    const stored = readStorage<Order[]>(ORDERS_KEY, [SEEDED_ORDER], validateOrders);
-    const normalized = stored.map((o) =>
-      o.id === SEEDED_ORDER.id
-        ? {
-            ...SEEDED_ORDER,
-            ...o,
-            shipping: SEEDED_ORDER.shipping,
-            total: SEEDED_ORDER.total,
-            customer: SEEDED_ORDER.customer,
-            courier: o.courier || SEEDED_ORDER.courier,
-            trackingCode: o.trackingCode || SEEDED_ORDER.trackingCode,
-            estimatedDelivery: o.estimatedDelivery || SEEDED_ORDER.estimatedDelivery,
-            timeline: o.timeline && o.timeline.length > 0 ? o.timeline : SEEDED_ORDER.timeline,
-          }
-        : o,
-    );
-    return deduplicateOrders(normalized);
-  });
+  const [orders, setOrders] = useState<Order[]>(() =>
+    deduplicateOrders(readStorage<Order[]>(ORDERS_KEY, [], validateOrders)),
+  );
   const [profile, setProfile] = useState<CustomerProfile>(() =>
-    readStorage<CustomerProfile>(PROFILE_KEY, DEFAULT_PROFILE, validateProfile),
+    readStorage<CustomerProfile>(PROFILE_KEY, EMPTY_PROFILE, validateProfile),
   );
   const [addresses, setAddresses] = useState<SavedAddress[]>(() =>
-    readStorage<SavedAddress[]>(ADDRESSES_KEY, DEFAULT_ADDRESSES, validateAddresses),
+    readStorage<SavedAddress[]>(ADDRESSES_KEY, [], validateAddresses),
   );
   const [appliedCouponRule, setAppliedCouponRule] = useState<CouponRule | null>(readInitialCouponRule);
   const appliedCoupon = appliedCouponRule?.code ?? null;
@@ -770,14 +687,12 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ code: normalized }),
       });
-      const contentType = res.headers.get("content-type") || "";
-      if (!contentType.includes("application/json")) {
+      const parsed = await readApiJson(res);
+      if (parsed.offline) {
         shouldFallback = true;
       } else {
-        const data = await res.json();
-        if (data?.offline === true) {
-          shouldFallback = true;
-        } else if (res.ok && data?.ok && data?.coupon && typeof data.coupon.code === "string") {
+        const data = parsed.data;
+        if (res.ok && data?.ok && data?.coupon && typeof data.coupon.code === "string") {
           const codeUpper = data.coupon.code.trim().toUpperCase();
           const couponType =
             data.coupon.type === "free_shipping"
@@ -800,15 +715,14 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
                 ? `${codeUpper} প্রয়োগ হয়েছে — ডেলিভারি চার্জ ফ্রি।`
                 : `${codeUpper} প্রয়োগ হয়েছে — ${toBengaliNumber(value)}% ছাড়।`,
           };
-        } else {
-          return {
-            ok: false,
-            message:
-              data?.message ||
-              data?.error ||
-              "সঠিক কুপন কোড নয়। ব্যবহার করুন: SHUDDHO10 অথবা FREEDEL",
-          };
         }
+        return {
+          ok: false,
+          message:
+            data?.message ||
+            data?.error ||
+            "সঠিক কুপন কোড নয়। ব্যবহার করুন: SHUDDHO10 অথবা FREEDEL",
+        };
       }
     } catch (err) {
       if (err instanceof TypeError) {
@@ -915,21 +829,18 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
           customer,
         }),
       });
-      const contentType = res.headers.get("content-type") || "";
-      if (!contentType.includes("application/json")) {
+      const parsed = await readApiJson(res);
+      if (parsed.offline) {
         shouldFallback = true;
       } else {
-        const data = await res.json();
-        if (data?.offline === true) {
-          shouldFallback = true;
-        } else if (res.ok && data?.ok && data?.order) {
+        const data = parsed.data;
+        if (res.ok && data?.ok && data?.order) {
           const serverOrder: Order = data.order;
           setOrders((prev) => deduplicateOrders([serverOrder, ...prev]));
           clearCart();
           return serverOrder;
-        } else {
-          throw new Error(data?.error || data?.message || "অর্ডার সম্পন্ন করা যায়নি");
         }
+        throw new Error(data?.error || data?.message || "অর্ডার সম্পন্ন করা যায়নি");
       }
     } catch (err) {
       if (err instanceof TypeError) {
@@ -1061,36 +972,33 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ phone: found.customer.phone }),
       });
-      const contentType = res.headers.get("content-type") || "";
-      if (!contentType.includes("application/json")) {
+      const parsed = await readApiJson(res);
+      if (parsed.offline) {
         shouldFallback = true;
       } else {
-        const data = await res.json();
-        if (data?.offline === true) {
-          shouldFallback = true;
-        } else if (res.ok && data?.ok) {
+        const data = parsed.data;
+        if (res.ok && data?.ok) {
           setOrders((prev) =>
             prev.map((o) => (o.id === orderId ? { ...o, status: "বাতিল" } : o)),
           );
           return true;
-        } else {
-          if (res.status === 409) {
-            try {
-              const syncRes = await fetch(
-                `/api/orders/${encodeURIComponent(orderId)}?phone=${encodeURIComponent(normalizeBdPhone(found.customer.phone))}`,
-              );
-              if (syncRes.ok) {
-                const liveOrder = await syncRes.json();
-                if (liveOrder && typeof liveOrder.id === "string") {
-                  syncOrder(liveOrder as Order);
-                }
-              }
-            } catch {
-              // ignore sync failure
-            }
-          }
-          return false;
         }
+        if (res.status === 409) {
+          try {
+            const syncRes = await fetch(
+              `/api/orders/${encodeURIComponent(orderId)}?phone=${encodeURIComponent(normalizeBdPhone(found.customer.phone))}`,
+            );
+            if (syncRes.ok) {
+              const liveOrder = await syncRes.json();
+              if (liveOrder && typeof liveOrder.id === "string") {
+                syncOrder(liveOrder as Order);
+              }
+            }
+          } catch {
+            // ignore sync failure
+          }
+        }
+        return false;
       }
     } catch (err) {
       if (err instanceof TypeError) {

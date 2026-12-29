@@ -11,6 +11,7 @@ backend/.env
 backend/.env.*
 .dev.vars
 .dev.vars.*
+*.db
 *.db-wal
 *.db-shm
 .DS_Store

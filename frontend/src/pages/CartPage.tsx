@@ -1,50 +1,23 @@
-import { useState } from "react";
 import { Link } from "react-router-dom";
-import { Minus, Plus, ShoppingBag, Tag, Trash2, Truck, X } from "lucide-react";
+import { Minus, Plus, ShoppingBag, Trash2 } from "lucide-react";
 import { getVariantPrice, useStore } from "@/context/StoreContext";
 import { formatBDT, toBengaliNumber } from "@/lib/utils";
-import { Button } from "@/components/ui/Button";
-import { Input } from "@/components/ui/Input";
+import { CartCouponBox, FreeShippingProgress } from "@/components/CartExtras";
 
 export function CartPage() {
   const {
     products,
-    siteSettings,
     cart,
     updateQuantity,
     removeFromCart,
     subtotal,
     discount,
-    appliedCoupon,
-    appliedCouponRule,
-    couponLoading,
-    applyCoupon,
-    removeCoupon,
     getShippingFee,
   } = useStore();
-
-  const [couponInput, setCouponInput] = useState("");
-  const [couponMsg, setCouponMsg] = useState<{ ok: boolean; text: string } | null>(null);
 
   const netSubtotal = Math.max(0, subtotal - discount);
   const shipping = getShippingFee("dhaka");
   const total = Math.max(0, netSubtotal + shipping);
-  const FREE_SHIPPING_THRESHOLD = Number(siteSettings.delivery?.freeShippingThreshold ?? 1500);
-  const isFreeByCoupon = appliedCouponRule?.type === "free_shipping";
-  const isFreeByThreshold = netSubtotal >= FREE_SHIPPING_THRESHOLD;
-  const isFreeShipping = isFreeByCoupon || isFreeByThreshold;
-  const remainingForFreeShipping = Math.max(0, FREE_SHIPPING_THRESHOLD - netSubtotal);
-  const freeShippingPercent = isFreeShipping
-    ? 100
-    : Math.min(100, Math.round((netSubtotal / FREE_SHIPPING_THRESHOLD) * 100));
-
-  const handleApplyCoupon = async (e: React.FormEvent) => {
-    e.preventDefault();
-    if (couponLoading) return;
-    const res = await applyCoupon(couponInput);
-    setCouponMsg({ ok: res.ok, text: res.message });
-    if (res.ok) setCouponInput("");
-  };
 
   return (
     <div className="mx-auto max-w-7xl px-4 py-10 sm:px-6 lg:px-8">
@@ -166,90 +139,8 @@ export function CartPage() {
             <div className="rounded-lg border border-[#19674D]/75 bg-mint-fine-grid-soft p-5 space-y-4">
               <h2 className="font-display text-lg font-bold text-ink">অর্ডার সারসংক্ষেপ</h2>
 
-              {/* Free Shipping Progress Bar */}
-              <div className="rounded-xl border border-[#19674D]/40 bg-paper px-3.5 py-3">
-                <div className="flex items-center gap-2 text-xs font-semibold text-[#0D3326]">
-                  <Truck className="h-4 w-4 shrink-0 text-[#19674D]" />
-                  {isFreeByCoupon ? (
-                    <span className="text-[#19674D]">
-                      কুপনের মাধ্যমে ফ্রি ডেলিভারি আনলক হয়েছে ✓
-                    </span>
-                  ) : isFreeByThreshold ? (
-                    <span className="text-[#19674D]">
-                      অভিনন্দন! আপনি ফ্রি ডেলিভারি পেয়েছেন ✓
-                    </span>
-                  ) : (
-                    <span>
-                      ফ্রি ডেলিভারির ({formatBDT(FREE_SHIPPING_THRESHOLD)}) জন্য আর{" "}
-                      <strong className="text-[#19674D]">
-                        {formatBDT(remainingForFreeShipping)}
-                      </strong>{" "}
-                      যোগ করুন
-                    </span>
-                  )}
-                </div>
-                <div
-                  role="progressbar"
-                  aria-label="ফ্রি ডেলিভারি অগ্রগতি"
-                  aria-valuenow={freeShippingPercent}
-                  aria-valuemin={0}
-                  aria-valuemax={100}
-                  className="mt-2 h-2 w-full overflow-hidden rounded-full bg-[#DCECE7]"
-                >
-                  <div
-                    className="h-full rounded-full bg-[#19674D] transition-all duration-300"
-                    style={{ width: `${freeShippingPercent}%` }}
-                  />
-                </div>
-              </div>
-
-              <form onSubmit={handleApplyCoupon} className="space-y-2">
-                <label htmlFor="cart-coupon-input" className="block text-xs font-medium text-ink-muted">
-                  কুপন কোড (SHUDDHO10 / FREEDEL)
-                </label>
-                <div className="flex gap-2">
-                  <Input
-                    id="cart-coupon-input"
-                    value={couponInput}
-                    onChange={(e) => setCouponInput(e.target.value)}
-                    placeholder="কুপন লিখুন"
-                    className="min-h-[44px] min-w-0 flex-1"
-                  />
-                  <Button
-                    type="submit"
-                    size="default"
-                    variant="outline"
-                    disabled={couponLoading}
-                    className="min-h-[44px] shrink-0"
-                  >
-                    প্রয়োগ
-                  </Button>
-                </div>
-                {couponMsg && (
-                  <p className={`text-xs ${couponMsg.ok ? "text-forest" : "text-ochre"}`}>
-                    {couponMsg.text}
-                  </p>
-                )}
-                {appliedCoupon && (
-                  <div className="flex items-center justify-between rounded-md border border-forest/20 bg-paper pl-3 pr-1 py-0.5 text-xs text-forest">
-                    <span className="inline-flex items-center gap-1.5 font-medium">
-                      <Tag className="h-3.5 w-3.5" />
-                      {appliedCoupon} সক্রিয়
-                    </span>
-                    <button
-                      type="button"
-                      aria-label="কুপন সরান"
-                      onClick={() => {
-                        removeCoupon();
-                        setCouponMsg(null);
-                      }}
-                      className="inline-flex min-h-[44px] min-w-[44px] items-center justify-center text-ink-muted hover:text-ink"
-                    >
-                      <X className="h-3.5 w-3.5" />
-                    </button>
-                  </div>
-                )}
-              </form>
+              <FreeShippingProgress />
+              <CartCouponBox inputId="cart-coupon-input" />
 
               <div className="space-y-2 border-t border-stone-border pt-4 text-sm">
                 <div className="flex justify-between text-ink-muted">
