@@ -1,14 +1,13 @@
 node_modules/
-frontend/node_modules/
-backend/node_modules/
-frontend/dist/
+apps/**/node_modules/
+apps/web/dist/
 .wrangler/
-frontend/.wrangler/
+apps/**/.wrangler/
 .env
 .env.*
 !.env.example
-backend/.env
-backend/.env.*
+apps/api/.env
+apps/api/.env.*
 .dev.vars
 .dev.vars.*
 *.db
@@ -16,5 +15,5 @@ backend/.env.*
 *.db-shm
 .DS_Store
 *.log
-frontend/public/uploads/*
-!frontend/public/uploads/.gitkeep
+apps/web/public/uploads/*
+!apps/web/public/uploads/.gitkeep

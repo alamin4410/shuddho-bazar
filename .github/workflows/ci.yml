@@ -15,9 +15,9 @@ jobs:
         with:
           node-version: "22"
           cache: npm
-          cache-dependency-path: backend/package-lock.json
-      - run: npm --prefix backend ci
-      - run: npm --prefix backend test
+          cache-dependency-path: apps/api/package-lock.json
+      - run: npm --prefix apps/api ci
+      - run: npm --prefix apps/api test
 
   frontend-build:
     runs-on: ubuntu-latest
@@ -27,6 +27,7 @@ jobs:
         with:
           node-version: "22"
           cache: npm
-          cache-dependency-path: frontend/package-lock.json
-      - run: npm --prefix frontend ci
-      - run: npm --prefix frontend run build
+          cache-dependency-path: apps/web/package-lock.json
+      - run: npm --prefix apps/web ci
+      - run: npx --prefix apps/web tsc -p apps/web/tsconfig.app.json --noEmit --noUnusedLocals --noUnusedParameters
+      - run: npm --prefix apps/web run build

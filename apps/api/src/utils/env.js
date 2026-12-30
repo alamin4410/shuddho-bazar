@@ -3,7 +3,7 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
-const rootEnvPath = path.resolve(__dirname, "..", "..", "..", ".env");
+const rootEnvPath = path.resolve(__dirname, "..", "..", "..", "..", ".env");
 const backendEnvPath = path.resolve(__dirname, "..", "..", ".env");
 
 let loaded = false;

@@ -5,13 +5,13 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
-const prodDb = path.resolve(__dirname, "..", "..", "database", "shuddho_bazar.db");
+const prodDb = path.resolve(__dirname, "..", "database", "shuddho_bazar.db");
 const tmpDb = path.join(os.tmpdir(), `shuddho-load-500-${Date.now()}.db`);
 fs.copyFileSync(prodDb, tmpDb);
 process.env.DATABASE_PATH = tmpDb;
 
-const { app } = await import("../src/server.js");
-const { db } = await import("../src/db/database.js");
+const { app } = await import("../apps/api/src/server.js");
+const { db } = await import("../apps/api/src/db/database.js");
 
 const agent = new http.Agent({ keepAlive: true, maxSockets: 150 });
 

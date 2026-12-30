@@ -15,8 +15,8 @@ import {
 
 const router = Router();
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
-const uploadsDir = path.resolve(__dirname, "..", "..", "..", "frontend", "public", "uploads");
-const hdImagesDir = path.resolve(__dirname, "..", "..", "..", "frontend", "public", "images", "hd");
+const uploadsDir = path.resolve(__dirname, "..", "..", "..", "..", "apps", "web", "public", "uploads");
+const hdImagesDir = path.resolve(__dirname, "..", "..", "..", "..", "apps", "web", "public", "images", "hd");
 
 // Simple in-memory login rate limiter
 const loginAttempts = new Map();

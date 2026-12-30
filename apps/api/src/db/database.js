@@ -10,14 +10,14 @@ loadEnvFiles();
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const rawDbEnv = process.env.DATABASE_PATH;
 const dbFile = !rawDbEnv
-  ? path.resolve(__dirname, "..", "..", "..", "database", "shuddho_bazar.db")
+  ? path.resolve(__dirname, "..", "..", "..", "..", "database", "shuddho_bazar.db")
   : rawDbEnv === ":memory:"
     ? ":memory:"
     : path.isAbsolute(rawDbEnv)
       ? rawDbEnv
       : path.resolve(__dirname, "..", "..", rawDbEnv);
 
-const schemaFile = path.resolve(__dirname, "..", "..", "..", "database", "schema.sql");
+const schemaFile = path.resolve(__dirname, "..", "..", "..", "..", "database", "schema.sql");
 
 export const db = new DatabaseSync(dbFile);
 db.exec("PRAGMA journal_mode = WAL;");

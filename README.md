@@ -11,7 +11,7 @@
 [![TypeScript](https://img.shields.io/badge/TypeScript-5-3178C6?logo=typescript&logoColor=white)](https://www.typescriptlang.org)
 [![License: MIT](https://img.shields.io/badge/License-MIT-0D3B2C.svg)](LICENSE)
 
-[Live Storefront](https://shuddho-bazar.livebd.workers.dev) • [Live Admin Panel](https://shuddho-bazar.livebd.workers.dev/admin) • [User & Admin Guide](docs/user-guide/README.md) • [Client Presentation](presentation/README.md) • [Changelog](CHANGELOG.md)
+[Live Storefront](https://shuddho-bazar.livebd.workers.dev) • [Live Admin Panel](https://shuddho-bazar.livebd.workers.dev/admin) • [Client Manual PDF](docs/Shuddho-Bazar-Client-Manual.pdf) • [Presentation & Architecture PDF](docs/Shuddho-Bazar-Presentation-and-Architecture.pdf) • [Changelog](CHANGELOG.md)
 
 </div>
 
@@ -45,8 +45,8 @@
 
 ```mermaid
 flowchart LR
-    User["Customer / Staff Browser"] --> Worker["Cloudflare Worker (worker/src/index.ts)"]
-    Worker -->|Static SPA| Assets["React 19 + Vite (frontend/dist)"]
+    User["Customer / Staff Browser"] --> Worker["Cloudflare Worker (apps/worker/src/index.ts)"]
+    Worker -->|Static SPA| Assets["React 19 + Vite (apps/web/dist)"]
     Worker -->|/api/* + PBKDF2 RBAC| D1["Cloudflare D1 SQLite (shuddho-bazar-db)"]
     LocalDev["Local Dev (Vite :5173)"] -->|/api/*| Express["Express API (:5050)"]
     Express --> SQLite["SQLite WAL (database/shuddho_bazar.db)"]
@@ -87,12 +87,17 @@ shuddho-bazar/
 │   ├── workflows/ci.yml      # GitHub Actions CI (Backend Tests + Frontend Build)
 │   └── PULL_REQUEST_TEMPLATE.md
 ├── docs/
+│   ├── Shuddho-Bazar-Client-Manual.pdf                # Client Handover Manual PDF
+│   ├── Shuddho-Bazar-Presentation-and-Architecture.pdf # Presentation & Architecture PDF
 │   ├── screenshots/          # Storefront & Admin Panel screenshots
-│   └── user-guide/README.md  # Step-by-step User & Admin Control Manual
-├── presentation/README.md    # Client Sales & Showcase Presentation Deck
-├── frontend/                 # React 19 + Vite + TypeScript + Tailwind CSS + /admin
-├── backend/                  # Local Node.js + Express + SQLite (WAL) API & test suites
-├── worker/                   # Cloudflare Worker full-stack entrypoint (/api/* + D1 + Assets)
+│   ├── user-guide/README.md  # Step-by-step User & Admin Control Manual
+│   └── presentation/README.md # Client Sales & Showcase Presentation Deck
+├── apps/
+│   ├── web/                  # React 19 + Vite + TypeScript + Tailwind CSS + /admin
+│   ├── api/                  # Local Node.js + Express + SQLite (WAL) API
+│   └── worker/               # Cloudflare Worker full-stack entrypoint (/api/* + D1 + Assets)
+├── tests/                    # Unit, E2E & 500-concurrent load test suites
+├── scripts/                  # Admin password reset & handover automation scripts
 ├── database/                 # SQLite/D1 schema.sql, migration-001-rbac.sql, seed.mjs, d1-seed.sql
 ├── wrangler.jsonc            # Cloudflare Workers + D1 + SPA Assets config
 ├── .editorconfig
@@ -113,10 +118,10 @@ shuddho-bazar/
 npm run db:seed
 
 # 2. Install & start backend API (Port 5050)
-cd backend && npm install && npm run dev
+cd apps/api && npm install && npm run dev
 
 # 3. Install & start frontend app (Port 5173)
-cd frontend && npm install && npm run dev
+cd apps/web && npm install && npm run dev
 ```
 
 ### Environment Variables (`.env`)
@@ -137,10 +142,10 @@ cd frontend && npm install && npm run dev
 npm run test:backend
 
 # Full-Stack End-to-End Verification
-node backend/tests/e2e-full-suite.mjs
+node tests/e2e-full-suite.mjs
 
 # 500-Concurrent-User Load Test (Reads, Orders, Reviews, Contact)
-node backend/tests/load-test-500.mjs
+node tests/load-test-500.mjs
 ```
 
 ---

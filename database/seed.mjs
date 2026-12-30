@@ -2,12 +2,12 @@ import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { DatabaseSync } from "node:sqlite";
-import { hashPassword } from "../backend/src/utils/rbac.js";
+import { hashPassword } from "../apps/api/src/utils/rbac.js";
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const dbPath = path.join(__dirname, "shuddho_bazar.db");
 const schemaPath = path.join(__dirname, "schema.sql");
-const productsTsPath = path.join(__dirname, "..", "frontend", "src", "data", "products.ts");
+const productsTsPath = path.join(__dirname, "..", "apps", "web", "src", "data", "products.ts");
 
 const db = new DatabaseSync(dbPath);
 db.exec("PRAGMA foreign_keys = ON;");

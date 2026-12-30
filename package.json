@@ -1,15 +1,17 @@
 {
   "name": "shuddho-bazar",
   "version": "1.0.0",
+  "type": "module",
   "private": true,
   "description": "শুদ্ধ বাজার (Shuddho Bazar) — Full-stack Organic Food E-Commerce & Admin Platform",
   "scripts": {
     "db:seed": "node database/seed.mjs",
-    "admin:reset": "node backend/src/reset-admin.js",
-    "dev:backend": "npm --prefix backend run dev",
-    "dev:frontend": "npm --prefix frontend run dev",
-    "test:backend": "npm --prefix backend test",
-    "build:frontend": "npm --prefix frontend run build",
-    "deploy": "npm --prefix frontend run build && npx wrangler deploy"
+    "admin:reset": "node scripts/reset-admin.js",
+    "dev:backend": "npm --prefix apps/api run dev",
+    "dev:frontend": "npm --prefix apps/web run dev",
+    "test:backend": "npm --prefix apps/api test",
+    "build:frontend": "npm --prefix apps/web run build",
+    "build:pdfs": "node scripts/generate-handover-pdfs.mjs",
+    "deploy": "npm --prefix apps/web run build && npx wrangler deploy"
   }
 }

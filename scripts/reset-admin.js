@@ -2,9 +2,9 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { spawnSync } from "node:child_process";
-import { loadEnvFiles } from "./utils/env.js";
-import { db } from "./db/database.js";
-import { hashPassword, isValidUsername, normalizeUsername } from "./utils/rbac.js";
+import { loadEnvFiles } from "../apps/api/src/utils/env.js";
+import { db } from "../apps/api/src/db/database.js";
+import { hashPassword, isValidUsername, normalizeUsername } from "../apps/api/src/utils/rbac.js";
 
 loadEnvFiles();
 
@@ -37,7 +37,7 @@ if (isRemote) {
   const tmpFile = path.join(os.tmpdir(), `shuddho-reset-${Date.now()}.sql`);
   fs.writeFileSync(tmpFile, sql, "utf8");
   try {
-    const localWrangler = path.resolve("frontend", "node_modules", "wrangler", "bin", "wrangler.js");
+    const localWrangler = path.resolve("apps", "web", "node_modules", "wrangler", "bin", "wrangler.js");
     const res = fs.existsSync(localWrangler)
       ? spawnSync(process.execPath, [localWrangler, "d1", "execute", "shuddho-bazar-db", "--remote", "--yes", "--file", tmpFile], {
           stdio: "inherit",

@@ -12,7 +12,7 @@ import adminRouter from "./routes/admin.js";
 loadEnvFiles();
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
-const uploadsDir = path.resolve(__dirname, "..", "..", "frontend", "public", "uploads");
+const uploadsDir = path.resolve(__dirname, "..", "..", "..", "apps", "web", "public", "uploads");
 
 export const app = express();
 const PORT = Number(process.env.PORT) || 5050;

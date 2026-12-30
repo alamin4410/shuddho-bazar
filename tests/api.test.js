@@ -15,15 +15,15 @@ process.env.DATABASE_PATH = testDbPath;
 process.env.ADMIN_API_KEY = "test-admin-secret";
 process.env.CORS_ORIGIN = "http://localhost:5173";
 
-const { db } = await import("../src/db/database.js");
-const { app } = await import("../src/server.js");
+const { db } = await import("../apps/api/src/db/database.js");
+const { app } = await import("../apps/api/src/server.js");
 
 let server;
 let baseUrl;
 
 before(async () => {
   // Seed products, variants, coupons, and ORD-1042 into temp DB
-  const productsTsPath = path.resolve(__dirname, "..", "..", "frontend", "src", "data", "products.ts");
+  const productsTsPath = path.resolve(__dirname, "..", "apps", "web", "src", "data", "products.ts");
   const rawTs = fs.readFileSync(productsTsPath, "utf8");
   const marker = "export const PRODUCTS: Product[] = ";
   const products = JSON.parse(rawTs.slice(rawTs.indexOf(marker) + marker.length).trim().replace(/;\s*$/, ""));
@@ -434,7 +434,7 @@ describe("SQLite Integrity & Backend API", () => {
       `);
       legacyDb.close();
 
-      const dbModulePath = pathToFileURL(path.resolve(__dirname, "..", "src", "db", "database.js")).href;
+      const dbModulePath = pathToFileURL(path.resolve(__dirname, "..", "apps", "api", "src", "db", "database.js")).href;
       const child = spawnSync(
         process.execPath,
         [
@@ -932,7 +932,7 @@ describe("SQLite Integrity & Backend API", () => {
   });
 
   it("loads .env files without overwriting process.env and fails closed in production without strong secrets", async () => {
-    const { loadEnvFiles } = await import("../src/utils/env.js");
+    const { loadEnvFiles } = await import("../apps/api/src/utils/env.js");
     const envTmpDir = fs.mkdtempSync(path.join(os.tmpdir(), "shuddho-env-"));
     try {
       const customEnvPath = path.join(envTmpDir, ".env");
@@ -953,7 +953,7 @@ describe("SQLite Integrity & Backend API", () => {
     const prevTokenSecret = process.env.ADMIN_TOKEN_SECRET;
     const prevApiKey = process.env.ADMIN_API_KEY;
     try {
-      const { getAdminKey, issueAdminToken } = await import("../src/middleware/adminAuth.js");
+      const { getAdminKey, issueAdminToken } = await import("../apps/api/src/middleware/adminAuth.js");
       process.env.NODE_ENV = "production";
       process.env.ADMIN_API_KEY = "shuddho-admin-dev";
       process.env.ADMIN_TOKEN_SECRET = "shuddho-admin-dev";

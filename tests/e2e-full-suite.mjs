@@ -5,13 +5,13 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
-const prodDb = path.resolve(__dirname, "..", "..", "database", "shuddho_bazar.db");
+const prodDb = path.resolve(__dirname, "..", "database", "shuddho_bazar.db");
 const tmpDb = path.join(os.tmpdir(), `shuddho-e2e-${Date.now()}.db`);
 fs.copyFileSync(prodDb, tmpDb);
 process.env.DATABASE_PATH = tmpDb;
 
-const { app } = await import("../src/server.js");
-const { db } = await import("../src/db/database.js");
+const { app } = await import("../apps/api/src/server.js");
+const { db } = await import("../apps/api/src/db/database.js");
 
 const server = await new Promise((resolve) => {
   const s = app.listen(0, "127.0.0.1", () => resolve(s));
@@ -255,7 +255,7 @@ try {
       body: JSON.stringify({ filename: "e2e-pixel.png", dataUrl: png1x1 }),
     }).then((r) => r.json());
     assert.equal(up.ok, true);
-    uploadedTestFile = path.resolve(__dirname, "..", "..", "frontend", "public", "uploads", up.filename);
+    uploadedTestFile = path.resolve(__dirname, "..", "apps", "web", "public", "uploads", up.filename);
 
     const analytics = await fetch(`${baseUrl}/api/admin/analytics`, { headers: authHeaders() }).then((r) => r.json());
     assert.ok(analytics.totalProducts >= 27);

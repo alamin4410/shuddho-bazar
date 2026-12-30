@@ -7,10 +7,10 @@ Thank you for your interest in improving **Shuddho Bazar**!
    ```bash
    git checkout -b feat/your-feature-name
    ```
-2. Install dependencies for both `frontend/` and `backend/`:
+2. Install dependencies for both `apps/web/` and `apps/api/`:
    ```bash
-   npm --prefix backend install
-   npm --prefix frontend install
+   npm --prefix apps/api install
+   npm --prefix apps/web install
    ```
 3. Run tests and build checks before committing:
    ```bash
