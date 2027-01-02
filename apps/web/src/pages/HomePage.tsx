@@ -445,7 +445,7 @@ export function HomePage() {
             <div className="hidden lg:col-span-2 lg:block">
               <div className="overflow-hidden rounded-2xl border border-[#19674D]/75 bg-white p-1.5 shadow-sm">
                 <img
-                  src={siteSettings.promo.image || "/images/hd/honey-1.jpg"}
+                  src={siteSettings.promo.image || "/images/hd/shuddho-honey.jpg"}
                   alt="প্রাকৃতিক মধু"
                   className="h-24 w-full rounded-xl object-cover"
                 />

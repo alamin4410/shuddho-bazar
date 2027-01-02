@@ -53,7 +53,7 @@ export function AboutPage() {
             </div>
             <div className="aspect-[4/3] overflow-hidden rounded-xl border border-stone-border/60 bg-paper">
               <img
-                src="/images/hd/dates-1.jpg"
+                src="/images/hd/shuddho-kalmi-dates.jpg"
                 alt="বাছাই করা খাঁটি খেজুর"
                 className="h-full w-full object-cover"
               />

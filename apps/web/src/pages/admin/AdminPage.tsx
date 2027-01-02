@@ -306,8 +306,8 @@ export function AdminPage() {
       category_slug: firstCat.slug,
       category_name: firstCat.name,
       origin: "বাংলাদেশ",
-      thumbnail: "/images/hd/ghee-hd-1.jpg",
-      images: ["/images/hd/ghee-hd-1.jpg"],
+      thumbnail: "/images/hd/shuddho-ghee.jpg",
+      images: ["/images/hd/shuddho-ghee.jpg"],
       default_variant: "৫০০ গ্রাম",
       short_description: "",
       description: "",
@@ -422,7 +422,7 @@ export function AdminPage() {
       const cleanImages = (editingProduct.images || [])
         .map((u: unknown) => String(u ?? "").trim())
         .filter(Boolean);
-      const cleanThumb = String(editingProduct.thumbnail || "").trim() || cleanImages[0] || "/images/hd/ghee-hd-1.jpg";
+      const cleanThumb = String(editingProduct.thumbnail || "").trim() || cleanImages[0] || "/images/hd/shuddho-ghee.jpg";
       const payload = {
         ...editingProduct,
         thumbnail: cleanThumb,

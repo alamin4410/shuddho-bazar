@@ -551,7 +551,7 @@ export default {
         const cleanSlug = String(b.slug || "").trim() || name.toLowerCase().replace(/\s+/g, "-").replace(/[^\p{L}\p{N}-]+/gu, "") || `product-${newId}`;
         const catSlug = String(b.category_slug || "wellness").trim();
         const catName = String(b.category_name || catSlug).trim();
-        const thumb = String(b.thumbnail || "/images/hd/ghee-hd-1.jpg").trim() || "/images/hd/ghee-hd-1.jpg";
+        const thumb = String(b.thumbnail || "/images/hd/shuddho-ghee.jpg").trim() || "/images/hd/shuddho-ghee.jpg";
         const defVar = String(b.default_variant || "৫০০ গ্রাম").trim() || "৫০০ গ্রাম";
 
         await db.prepare(
@@ -1371,18 +1371,35 @@ export default {
         if (auth.error) return auth.error;
         const { results } = await db.prepare("SELECT * FROM media_assets ORDER BY id DESC").all<any>();
         const builtin = [
-          "almonds-1.jpg", "chia-1.jpg", "chia-hd-1.jpg",
-          "dates-1.jpg", "dates-2.jpg", "ghee-1.jpg", "ghee-2.jpg", "ghee-3.jpg",
-          "ghee-hd-1.jpg", "ghee-hd-2.jpg", "ghee-hd-3.jpg",
-          "honey-1.jpg", "honey-2.jpg", "honey-3.jpg",
-          "oil-1.jpg", "oil-2.jpg", "serum-1.jpg", "serum-2.jpg",
-          "serum-hd-1.jpg", "serum-hd-2.jpg",
-          "shuddho-almonds.jpg", "shuddho-cashews.jpg", "shuddho-ghee.jpg",
-          "shuddho-honey.jpg", "shuddho-mustard-oil.jpg", "shuddho-tea.jpg",
-          "spices-1.jpg", "spices-2.jpg",
-          "spices-hd-1.jpg", "spices-hd-2.jpg", "tea-1.jpg", "tea-2.jpg",
-          "tea-3.jpg", "tea-herbal-1.jpg",
-          "tea-moringa-1.jpg", "tea-moringa-2.jpg",
+          "shuddho-aarong-ghee.jpg",
+          "shuddho-acme-ghee.jpg",
+          "shuddho-acure-ghee.jpg",
+          "shuddho-almonds.jpg",
+          "shuddho-ashol-ghee.jpg",
+          "shuddho-biryani-2.jpg",
+          "shuddho-cashews.jpg",
+          "shuddho-chia-1.jpg",
+          "shuddho-chia-2.jpg",
+          "shuddho-deshi-ghee.jpg",
+          "shuddho-flaxseed-oil.jpg",
+          "shuddho-ghee.jpg",
+          "shuddho-honey-roasted-almonds.jpg",
+          "shuddho-honey.jpg",
+          "shuddho-kalmi-dates.jpg",
+          "shuddho-kd-herbal-tea.jpg",
+          "shuddho-khurma-dates.jpg",
+          "shuddho-lafz-serum.jpg",
+          "shuddho-malai-ghee.jpg",
+          "shuddho-marula-oil.jpg",
+          "shuddho-milkvita-ghee.jpg",
+          "shuddho-moringa-tea.jpg",
+          "shuddho-mustard-oil.jpg",
+          "shuddho-natural-honey.jpg",
+          "shuddho-rose-oil.jpg",
+          "shuddho-sesame-oil.jpg",
+          "shuddho-shan-biryani.jpg",
+          "shuddho-soybean-oil.jpg",
+          "shuddho-tea.jpg",
         ].map((f) => ({ id: f, filename: f, url: `/images/hd/${f}`, source: "builtin" }));
         return json({ uploaded: (results || []).map((u) => ({ ...u, source: "uploaded" })), builtin });
       }

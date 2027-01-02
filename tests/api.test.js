@@ -76,7 +76,7 @@ before(async () => {
     0,
     "ghee",
     "খাঁটি ঘি",
-    "/images/hd/ghee-hd-1.jpg",
+    "/images/hd/shuddho-ghee.jpg",
     4.5,
     1,
     0,
@@ -118,7 +118,7 @@ before(async () => {
   );
   db.prepare(
     "INSERT INTO order_items (order_id, product_id, name, variant_label, quantity, unit_price, thumbnail) VALUES (?, ?, ?, ?, ?, ?, ?)"
-  ).run("ORD-1042", 1058, "পাবনা ডেইরি বিশুদ্ধ ঘি", "৫০০ গ্রাম", 1, 560, "/images/hd/ghee-hd-1.jpg");
+  ).run("ORD-1042", 1058, "পাবনা ডেইরি বিশুদ্ধ ঘি", "৫০০ গ্রাম", 1, 560, "/images/hd/shuddho-ghee.jpg");
 
   await new Promise((resolve) => {
     server = app.listen(0, "127.0.0.1", () => {
