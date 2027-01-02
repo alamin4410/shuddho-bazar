@@ -438,12 +438,55 @@ async function readApiJson(res: Response): Promise<{ offline: boolean; data: any
   return { offline: false, data };
 }
 
+const SITE_CACHE_KEY = "shuddho_site_cache_v1";
+
+function readSiteCache(): {
+  products?: Product[];
+  categories?: SiteCategory[];
+  siteSettings?: SiteSettings;
+} {
+  if (typeof window === "undefined") return {};
+  try {
+    const raw = sessionStorage.getItem(SITE_CACHE_KEY);
+    if (!raw) return {};
+    const parsed = JSON.parse(raw);
+    return parsed && typeof parsed === "object" ? parsed : {};
+  } catch {
+    return {};
+  }
+}
+
+function writeSiteCache(patch: {
+  products?: Product[];
+  categories?: SiteCategory[];
+  siteSettings?: SiteSettings;
+}) {
+  if (typeof window === "undefined") return;
+  try {
+    const cur = readSiteCache();
+    sessionStorage.setItem(SITE_CACHE_KEY, JSON.stringify({ ...cur, ...patch }));
+  } catch {
+    // ignore storage quota errors
+  }
+}
+
 const StoreContext = createContext<StoreContextValue | undefined>(undefined);
 
 export function StoreProvider({ children }: { children: React.ReactNode }) {
-  const [products, setProducts] = useState<Product[]>(PRODUCTS);
-  const [categories, setCategories] = useState<SiteCategory[]>(DEFAULT_CATEGORIES);
-  const [siteSettings, setSiteSettings] = useState<SiteSettings>(DEFAULT_SITE_SETTINGS);
+  const initialCache = useMemo(() => readSiteCache(), []);
+  const [products, setProducts] = useState<Product[]>(() =>
+    Array.isArray(initialCache.products) && initialCache.products.length > 0
+      ? initialCache.products
+      : PRODUCTS,
+  );
+  const [categories, setCategories] = useState<SiteCategory[]>(() =>
+    Array.isArray(initialCache.categories) && initialCache.categories.length > 0
+      ? initialCache.categories
+      : DEFAULT_CATEGORIES,
+  );
+  const [siteSettings, setSiteSettings] = useState<SiteSettings>(() =>
+    initialCache.siteSettings?.brand ? initialCache.siteSettings : DEFAULT_SITE_SETTINGS,
+  );
 
   const refreshSiteData = async () => {
     try {
@@ -452,10 +495,16 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
         fetch("/api/admin/categories"),
         fetch("/api/admin/settings"),
       ]);
+      const cachePatch: {
+        products?: Product[];
+        categories?: SiteCategory[];
+        siteSettings?: SiteSettings;
+      } = {};
       if (prodRes.ok) {
         const pd = await prodRes.json();
         if (!pd?.offline && Array.isArray(pd?.products) && pd.products.length > 0) {
           const liveProducts: Product[] = pd.products;
+          cachePatch.products = liveProducts;
           setProducts(liveProducts);
           setCart((prev) =>
             prev.filter((item) => {
@@ -468,21 +517,30 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
       if (catRes.ok) {
         const cd = await catRes.json();
         if (!cd?.offline && Array.isArray(cd) && cd.length > 0) {
+          cachePatch.categories = cd;
           setCategories(cd);
         }
       }
       if (setRes.ok) {
         const sd = await setRes.json();
         if (!sd?.offline && sd?.brand) {
-          setSiteSettings((prev) => ({
-            brand: { ...prev.brand, ...sd.brand },
-            hero: { ...prev.hero, ...sd.hero },
-            trustBadges: Array.isArray(sd.trustBadges) && sd.trustBadges.length > 0 ? sd.trustBadges : prev.trustBadges,
-            promo: { ...prev.promo, ...sd.promo },
-            delivery: { ...prev.delivery, ...sd.delivery },
-            about: { ...prev.about, ...sd.about },
-          }));
+          setSiteSettings((prev) => {
+            const merged = {
+              brand: { ...prev.brand, ...sd.brand },
+              hero: { ...prev.hero, ...sd.hero },
+              trustBadges: Array.isArray(sd.trustBadges) && sd.trustBadges.length > 0 ? sd.trustBadges : prev.trustBadges,
+              promo: { ...prev.promo, ...sd.promo },
+              delivery: { ...prev.delivery, ...sd.delivery },
+              about: { ...prev.about, ...sd.about },
+            };
+            writeSiteCache({ ...cachePatch, siteSettings: merged });
+            return merged;
+          });
+        } else if (Object.keys(cachePatch).length > 0) {
+          writeSiteCache(cachePatch);
         }
+      } else if (Object.keys(cachePatch).length > 0) {
+        writeSiteCache(cachePatch);
       }
       if (appliedCouponRule?.code) {
         const cpRes = await fetch("/api/coupons/validate", {
@@ -512,9 +570,57 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
     }
   };
 
+  const prefetchedThumbsRef = useRef<Set<string>>(new Set());
+
   useEffect(() => {
     void refreshSiteData();
   }, []);
+
+  useEffect(() => {
+    if (typeof window === "undefined" || !products.length) return;
+    const urls = Array.from(
+      new Set(
+        products
+          .map((p) => p.thumbnail)
+          .filter((src): src is string => Boolean(src && !prefetchedThumbsRef.current.has(src)))
+      )
+    );
+    if (!urls.length) return;
+
+    let cancelled = false;
+    let idleHandle: number | undefined;
+    const win = window as Window & {
+      requestIdleCallback?: (cb: () => void, opts?: { timeout: number }) => number;
+      cancelIdleCallback?: (id: number) => void;
+    };
+
+    const warmThumbnails = () => {
+      if (cancelled) return;
+      for (const url of urls) {
+        prefetchedThumbsRef.current.add(url);
+        const img = new Image();
+        img.decoding = "async";
+        img.src = url;
+      }
+    };
+
+    const timer = window.setTimeout(() => {
+      if (cancelled) return;
+      if (typeof win.requestIdleCallback === "function") {
+        idleHandle = win.requestIdleCallback(warmThumbnails, { timeout: 2500 });
+      } else {
+        warmThumbnails();
+      }
+    }, 700);
+
+    return () => {
+      cancelled = true;
+      window.clearTimeout(timer);
+      if (idleHandle !== undefined && typeof win.cancelIdleCallback === "function") {
+        win.cancelIdleCallback(idleHandle);
+      }
+    };
+  }, [products]);
 
   const [cart, setCart] = useState<CartItem[]>(() =>
     readStorage<CartItem[]>(CART_KEY, [], validateCart),

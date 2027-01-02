@@ -37,7 +37,7 @@ export function ProductCard({ product }: ProductCardProps) {
 
   return (
     <article className="group relative flex min-w-0 flex-col overflow-hidden rounded-2xl border border-[#19674D]/75 bg-mint-fine-grid-soft p-3 transition-colors hover:border-[#072B1F]">
-      <div className="relative aspect-[4/3] overflow-hidden rounded-xl border border-[#19674D]/35 bg-[#E8F4EF]">
+      <div className="relative aspect-video overflow-hidden rounded-xl border border-[#19674D]/35 bg-[#E8F4EF]">
         {product.thumbnail && product.thumbnail.trim() !== "" && (
           <img
             src={product.thumbnail}

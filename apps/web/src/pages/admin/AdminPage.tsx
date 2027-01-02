@@ -625,9 +625,6 @@ export function AdminPage() {
                 onClick={() => {
                   setActiveTab(item.id);
                   setSidebarOpen(false);
-                  if (item.id === "dashboard" || item.id === "orders" || item.id === "coupons") {
-                    void loadAdminData();
-                  }
                 }}
                 className={`flex w-full items-center gap-2.5 rounded-xl px-3 py-2.5 text-left text-xs font-bold transition-colors ${
                   active

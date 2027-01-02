@@ -30,31 +30,35 @@ export function AboutPage() {
 
         <div className="lg:col-span-6">
           <div className="grid grid-cols-2 gap-3 rounded-2xl border border-stone-border bg-mint-fine-grid p-3 shadow-sm">
-            <div className="aspect-[4/3] overflow-hidden rounded-xl border border-stone-border/60 bg-paper">
+            <div className="aspect-video overflow-hidden rounded-xl border border-stone-border/60 bg-paper">
               <img
                 src="/images/hd/shuddho-ghee.jpg"
                 alt="পাবনা ডেইরি বিশুদ্ধ ঘি"
+                decoding="async"
                 className="h-full w-full object-cover"
               />
             </div>
-            <div className="aspect-[4/3] overflow-hidden rounded-xl border border-stone-border/60 bg-paper">
+            <div className="aspect-video overflow-hidden rounded-xl border border-stone-border/60 bg-paper">
               <img
                 src="/images/hd/shuddho-honey.jpg"
                 alt="প্রাকৃতিক খাঁটি মধু"
+                decoding="async"
                 className="h-full w-full object-cover"
               />
             </div>
-            <div className="aspect-[4/3] overflow-hidden rounded-xl border border-stone-border/60 bg-paper">
+            <div className="aspect-video overflow-hidden rounded-xl border border-stone-border/60 bg-paper">
               <img
                 src="/images/hd/shuddho-tea.jpg"
                 alt="সিলেটের সতেজ প্রিমিয়াম চা"
+                decoding="async"
                 className="h-full w-full object-cover"
               />
             </div>
-            <div className="aspect-[4/3] overflow-hidden rounded-xl border border-stone-border/60 bg-paper">
+            <div className="aspect-video overflow-hidden rounded-xl border border-stone-border/60 bg-paper">
               <img
                 src="/images/hd/shuddho-kalmi-dates.jpg"
                 alt="বাছাই করা খাঁটি খেজুর"
+                decoding="async"
                 className="h-full w-full object-cover"
               />
             </div>

@@ -148,11 +148,12 @@ export function ProductDetailPage() {
       <div className="grid grid-cols-1 gap-10 lg:grid-cols-12">
         {/* Image Gallery */}
         <div className="lg:col-span-6 space-y-3">
-          <div className="aspect-square overflow-hidden rounded-xl border border-stone-border bg-surface">
+          <div className="aspect-video overflow-hidden rounded-xl border border-stone-border bg-surface">
             {(activeImage || product.thumbnail) && (activeImage || product.thumbnail).trim() !== "" && (
               <img
                 src={activeImage || product.thumbnail}
                 alt={product.name}
+                decoding="async"
                 className="h-full w-full object-cover"
               />
             )}
@@ -167,11 +168,11 @@ export function ProductDetailPage() {
                     key={`${img}-${i}`}
                     type="button"
                     onClick={() => setActiveImage(img)}
-                    className={`h-20 w-20 overflow-hidden rounded-md border bg-surface transition-colors ${
-                      activeImage === img ? "border-forest" : "border-stone-border"
+                    className={`w-28 aspect-video overflow-hidden rounded-md border bg-surface transition-colors ${
+                      activeImage === img ? "border-forest ring-2 ring-forest/30" : "border-stone-border"
                     }`}
                   >
-                    <img src={img} alt={`${product.name} ${i + 1}`} className="h-full w-full object-cover" />
+                    <img src={img} alt={`${product.name} ${i + 1}`} decoding="async" className="h-full w-full object-cover" />
                   </button>
                 ))}
               </div>

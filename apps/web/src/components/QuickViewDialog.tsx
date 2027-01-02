@@ -41,11 +41,12 @@ export function QuickViewDialog() {
     <Dialog open={Boolean(quickViewProduct)} onOpenChange={() => setQuickViewProduct(null)}>
       <DialogContent className="max-w-3xl">
         <div className="grid grid-cols-1 gap-6 md:grid-cols-2">
-          <div className="aspect-square overflow-hidden rounded-lg border border-stone-border bg-surface">
+          <div className="aspect-video self-center overflow-hidden rounded-lg border border-stone-border bg-surface">
             {quickViewProduct.thumbnail && quickViewProduct.thumbnail.trim() !== "" && (
               <img
                 src={quickViewProduct.thumbnail}
                 alt={quickViewProduct.name}
+                decoding="async"
                 className="h-full w-full object-cover"
               />
             )}
