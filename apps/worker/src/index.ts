@@ -335,8 +335,8 @@ const DEFAULT_SETTINGS = {
     subtitle: "বিশুদ্ধ মধু, প্রাকৃতিক উপাদান — সুস্থ থাকুন, সবসময়।",
     primaryCta: "এখনই কিনুন",
     secondaryCta: "আমাদের সম্পর্কে",
-    productIds: [1058, 38, 62, 106, 1271, 132],
-    bannerImage: "/images/hero-honey-ghee.webp",
+    productIds: [1058, 38, 106, 1271, 132, 140],
+    bannerImage: "",
   },
   trustBadges: [
     { title: "নিরাপদ ও বিশুদ্ধ", subtitle: "খাঁটি পণ্য" },
@@ -348,7 +348,7 @@ const DEFAULT_SETTINGS = {
     title: "প্রথম অর্ডারে ১০% ছাড় পান",
     subtitle: "কোড SHUDDHO10 সক্রিয় করে বিশেষ অফার উপভোগ করুন।",
     couponCode: "SHUDDHO10",
-    image: "/images/hd/honey-1.jpg",
+    image: "/images/hd/shuddho-honey.jpg",
   },
   delivery: {
     insideDhakaFee: 60,
@@ -1371,14 +1371,17 @@ export default {
         if (auth.error) return auth.error;
         const { results } = await db.prepare("SELECT * FROM media_assets ORDER BY id DESC").all<any>();
         const builtin = [
-          "almonds-1.jpg", "cashews-1.jpg", "chia-1.jpg", "chia-hd-1.jpg",
+          "almonds-1.jpg", "chia-1.jpg", "chia-hd-1.jpg",
           "dates-1.jpg", "dates-2.jpg", "ghee-1.jpg", "ghee-2.jpg", "ghee-3.jpg",
           "ghee-hd-1.jpg", "ghee-hd-2.jpg", "ghee-hd-3.jpg",
           "honey-1.jpg", "honey-2.jpg", "honey-3.jpg",
           "oil-1.jpg", "oil-2.jpg", "serum-1.jpg", "serum-2.jpg",
-          "serum-hd-1.jpg", "serum-hd-2.jpg", "spices-1.jpg", "spices-2.jpg",
+          "serum-hd-1.jpg", "serum-hd-2.jpg",
+          "shuddho-almonds.jpg", "shuddho-cashews.jpg", "shuddho-ghee.jpg",
+          "shuddho-honey.jpg", "shuddho-mustard-oil.jpg", "shuddho-tea.jpg",
+          "spices-1.jpg", "spices-2.jpg",
           "spices-hd-1.jpg", "spices-hd-2.jpg", "tea-1.jpg", "tea-2.jpg",
-          "tea-3.jpg", "tea-herbal-1.jpg", "tea-jar-1.jpg", "tea-loose-1.jpg",
+          "tea-3.jpg", "tea-herbal-1.jpg",
           "tea-moringa-1.jpg", "tea-moringa-2.jpg",
         ].map((f) => ({ id: f, filename: f, url: `/images/hd/${f}`, source: "builtin" }));
         return json({ uploaded: (results || []).map((u) => ({ ...u, source: "uploaded" })), builtin });

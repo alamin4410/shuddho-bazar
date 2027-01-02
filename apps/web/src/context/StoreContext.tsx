@@ -151,8 +151,8 @@ const DEFAULT_SITE_SETTINGS: SiteSettings = {
     subtitle: "বিশুদ্ধ মধু, প্রাকৃতিক উপাদান — সুস্থ থাকুন, সবসময়।",
     primaryCta: "এখনই কিনুন",
     secondaryCta: "আমাদের সম্পর্কে",
-    productIds: [1058, 38, 62, 106, 1271, 132],
-    bannerImage: "/images/hero-honey-ghee.webp",
+    productIds: [1058, 38, 106, 1271, 132, 140],
+    bannerImage: "",
   },
   trustBadges: [
     { title: "নিরাপদ ও বিশুদ্ধ", subtitle: "খাঁটি পণ্য" },
@@ -164,7 +164,7 @@ const DEFAULT_SITE_SETTINGS: SiteSettings = {
     title: "প্রথম অর্ডারে ১০% ছাড় পান",
     subtitle: "কোড SHUDDHO10 সক্রিয় করে বিশেষ অফার উপভোগ করুন।",
     couponCode: "SHUDDHO10",
-    image: "/images/hd/honey-1.jpg",
+    image: "/images/hd/shuddho-honey.jpg",
   },
   delivery: {
     insideDhakaFee: 60,

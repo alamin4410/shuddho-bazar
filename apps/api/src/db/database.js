@@ -8,16 +8,22 @@ import { hashPassword } from "../utils/rbac.js";
 loadEnvFiles();
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
+const rootDir = path.resolve(__dirname, "..", "..", "..", "..");
 const rawDbEnv = process.env.DATABASE_PATH;
+const resolveRelativeDb = (rel) => {
+  const fromRoot = path.resolve(rootDir, rel);
+  if (fs.existsSync(fromRoot) || fs.existsSync(path.dirname(fromRoot))) return fromRoot;
+  return path.resolve(rootDir, rel.replace(/^(?:\.\.[/\\])+/, ""));
+};
 const dbFile = !rawDbEnv
-  ? path.resolve(__dirname, "..", "..", "..", "..", "database", "shuddho_bazar.db")
+  ? path.resolve(rootDir, "database", "shuddho_bazar.db")
   : rawDbEnv === ":memory:"
     ? ":memory:"
     : path.isAbsolute(rawDbEnv)
       ? rawDbEnv
-      : path.resolve(__dirname, "..", "..", rawDbEnv);
+      : resolveRelativeDb(rawDbEnv);
 
-const schemaFile = path.resolve(__dirname, "..", "..", "..", "..", "database", "schema.sql");
+const schemaFile = path.resolve(rootDir, "database", "schema.sql");
 
 export const db = new DatabaseSync(dbFile);
 db.exec("PRAGMA journal_mode = WAL;");
@@ -104,8 +110,8 @@ const DEFAULT_SITE_SETTINGS = {
     subtitle: "বিশুদ্ধ মধু, প্রাকৃতিক উপাদান — সুস্থ থাকুন, সবসময়।",
     primaryCta: "এখনই কিনুন",
     secondaryCta: "আমাদের সম্পর্কে",
-    productIds: [1058, 38, 62, 106, 1271, 132],
-    bannerImage: "/images/hero-honey-ghee.webp",
+    productIds: [1058, 38, 106, 1271, 132, 140],
+    bannerImage: "",
   },
   trustBadges: [
     { title: "নিরাপদ ও বিশুদ্ধ", subtitle: "খাঁটি পণ্য" },
@@ -117,7 +123,7 @@ const DEFAULT_SITE_SETTINGS = {
     title: "প্রথম অর্ডারে ১০% ছাড় পান",
     subtitle: "কোড SHUDDHO10 সক্রিয় করে বিশেষ অফার উপভোগ করুন।",
     couponCode: "SHUDDHO10",
-    image: "/images/hd/honey-1.jpg",
+    image: "/images/hd/shuddho-honey.jpg",
   },
   delivery: {
     insideDhakaFee: 60,

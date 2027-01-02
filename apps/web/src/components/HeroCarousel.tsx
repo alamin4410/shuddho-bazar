@@ -8,10 +8,13 @@ import { formatBDT } from "@/lib/utils";
 
 export function HeroCarousel() {
   const { products, siteSettings } = useStore();
-  const heroIds = siteSettings.hero.productIds?.length ? siteSettings.hero.productIds : [1058, 38, 62, 106, 1271, 132];
+  const heroIds = siteSettings.hero.productIds?.length ? siteSettings.hero.productIds : [1058, 38, 106, 1271, 132, 140];
   const slides = heroIds
     .map((id) => products.find((p) => p.id === id))
     .filter((p): p is NonNullable<typeof p> => Boolean(p));
+  const bannerImage = String(siteSettings.hero.bannerImage || "").trim();
+  const hasBannerSlide = bannerImage.length > 0 || slides.length === 0;
+  const totalDots = slides.length + (hasBannerSlide ? 1 : 0);
 
   const [prefersReducedMotion, setPrefersReducedMotion] = useState(() =>
     typeof window !== "undefined"
@@ -50,13 +53,15 @@ export function HeroCarousel() {
     <div className="relative h-full w-full overflow-hidden lg:[clip-path:polygon(13%_0,100%_0,100%_100%,0_100%)]">
       <div ref={emblaRef} className="h-full w-full overflow-hidden">
         <div className="flex h-full">
-          <div className="relative h-full min-w-0 flex-[0_0_100%]">
-            <img
-              src={siteSettings.hero.bannerImage || "/images/hero-honey-ghee.webp"}
-              alt="প্রাকৃতিক খাঁটি গাওয়া ঘি ও মধু"
-              className="h-full w-full object-cover object-center"
-            />
-          </div>
+          {hasBannerSlide && (
+            <div className="relative h-full min-w-0 flex-[0_0_100%]">
+              <img
+                src={bannerImage || "/images/hd/shuddho-ghee.jpg"}
+                alt="প্রাকৃতিক খাঁটি গাওয়া ঘি ও মধু"
+                className="h-full w-full object-cover object-center"
+              />
+            </div>
+          )}
           {slides.map((product) => (
             <div
               key={product.id}
@@ -114,7 +119,7 @@ export function HeroCarousel() {
 
       {/* Dots */}
       <div className="absolute right-2 top-2 z-10 flex max-w-[192px] flex-wrap items-center justify-center rounded-2xl bg-black/35 px-1 backdrop-blur-sm min-[350px]:max-w-none min-[350px]:flex-nowrap min-[350px]:rounded-full sm:right-4 sm:top-4 sm:px-2">
-        {Array.from({ length: slides.length + 1 }, (_, idx) => (
+        {Array.from({ length: totalDots }, (_, idx) => (
           <button
             key={idx}
             type="button"

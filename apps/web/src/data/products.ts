@@ -53,8 +53,8 @@ export const PRODUCTS: Product[] = [
     "category_slugs": [
       "herbs"
     ],
-    "images": ["/images/hd/tea-jar-1.jpg","/images/hd/tea-loose-1.jpg"],
-    "thumbnail": "/images/hd/tea-jar-1.jpg",
+    "images": ["/images/hd/shuddho-tea.jpg"],
+    "thumbnail": "/images/hd/shuddho-tea.jpg",
     "rating": 4.7,
     "review_count": 14,
     "in_stock": true,
@@ -112,8 +112,8 @@ export const PRODUCTS: Product[] = [
     "category_slugs": [
       "ghee"
     ],
-    "images": ["/images/hd/ghee-hd-1.jpg","/images/hd/ghee-hd-2.jpg"],
-    "thumbnail": "/images/hd/ghee-hd-1.jpg",
+    "images": ["/images/hd/shuddho-ghee.jpg"],
+    "thumbnail": "/images/hd/shuddho-ghee.jpg",
     "rating": 4.8,
     "review_count": 17,
     "in_stock": true,
@@ -461,8 +461,8 @@ export const PRODUCTS: Product[] = [
     "category_slugs": [
       "nuts"
     ],
-    "images": ["/images/hd/almonds-1.jpg"],
-    "thumbnail": "/images/hd/almonds-1.jpg",
+    "images": ["/images/hd/shuddho-almonds.jpg"],
+    "thumbnail": "/images/hd/shuddho-almonds.jpg",
     "rating": 5,
     "review_count": 35,
     "in_stock": true,
@@ -579,8 +579,8 @@ export const PRODUCTS: Product[] = [
     "category_slugs": [
       "nuts"
     ],
-    "images": ["/images/hd/cashews-1.jpg"],
-    "thumbnail": "/images/hd/cashews-1.jpg",
+    "images": ["/images/hd/shuddho-cashews.jpg"],
+    "thumbnail": "/images/hd/shuddho-cashews.jpg",
     "rating": 4.8,
     "review_count": 41,
     "in_stock": true,
@@ -864,8 +864,8 @@ export const PRODUCTS: Product[] = [
     "category_slugs": [
       "oil"
     ],
-    "images": ["/images/hd/oil-1.jpg","/images/hd/oil-2.jpg"],
-    "thumbnail": "/images/hd/oil-1.jpg",
+    "images": ["/images/hd/shuddho-mustard-oil.jpg"],
+    "thumbnail": "/images/hd/shuddho-mustard-oil.jpg",
     "rating": 4.9,
     "review_count": 27,
     "in_stock": true,
@@ -1277,8 +1277,8 @@ export const PRODUCTS: Product[] = [
     "category_slugs": [
       "ghee"
     ],
-    "images": ["/images/hd/ghee-hd-1.jpg","/images/hd/ghee-hd-2.jpg"],
-    "thumbnail": "/images/hd/ghee-hd-1.jpg",
+    "images": ["/images/hd/shuddho-ghee.jpg"],
+    "thumbnail": "/images/hd/shuddho-ghee.jpg",
     "rating": 4.8,
     "review_count": 19,
     "in_stock": true,
@@ -1513,8 +1513,8 @@ export const PRODUCTS: Product[] = [
     "category_slugs": [
       "honey"
     ],
-    "images": ["/images/hd/honey-1.jpg","/images/hd/honey-2.jpg"],
-    "thumbnail": "/images/hd/honey-1.jpg",
+    "images": ["/images/hd/shuddho-honey.jpg"],
+    "thumbnail": "/images/hd/shuddho-honey.jpg",
     "rating": 4.8,
     "review_count": 31,
     "in_stock": true,

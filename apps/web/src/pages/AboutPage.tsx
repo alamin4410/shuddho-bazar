@@ -32,21 +32,21 @@ export function AboutPage() {
           <div className="grid grid-cols-2 gap-3 rounded-2xl border border-stone-border bg-mint-fine-grid p-3 shadow-sm">
             <div className="aspect-[4/3] overflow-hidden rounded-xl border border-stone-border/60 bg-paper">
               <img
-                src="/images/hd/ghee-hd-1.jpg"
+                src="/images/hd/shuddho-ghee.jpg"
                 alt="পাবনা ডেইরি বিশুদ্ধ ঘি"
                 className="h-full w-full object-cover"
               />
             </div>
             <div className="aspect-[4/3] overflow-hidden rounded-xl border border-stone-border/60 bg-paper">
               <img
-                src="/images/hd/honey-1.jpg"
+                src="/images/hd/shuddho-honey.jpg"
                 alt="প্রাকৃতিক খাঁটি মধু"
                 className="h-full w-full object-cover"
               />
             </div>
             <div className="aspect-[4/3] overflow-hidden rounded-xl border border-stone-border/60 bg-paper">
               <img
-                src="/images/hd/tea-jar-1.jpg"
+                src="/images/hd/shuddho-tea.jpg"
                 alt="সিলেটের সতেজ প্রিমিয়াম চা"
                 className="h-full w-full object-cover"
               />

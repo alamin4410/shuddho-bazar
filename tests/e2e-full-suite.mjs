@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import crypto from "node:crypto";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
@@ -12,6 +13,13 @@ process.env.DATABASE_PATH = tmpDb;
 
 const { app } = await import("../apps/api/src/server.js");
 const { db } = await import("../apps/api/src/db/database.js");
+const { hashPassword } = await import("../apps/api/src/utils/rbac.js");
+
+const e2eAdminPassword = `e2e-${crypto.randomBytes(12).toString("hex")}`;
+const { salt: e2eSalt, hash: e2eHash } = hashPassword(e2eAdminPassword);
+db.prepare(
+  "INSERT INTO admin_users (username, full_name, role, password_hash, password_salt, active) VALUES ('admin', 'সুপার অ্যাডমিন', 'admin', ?, ?, 1) ON CONFLICT(username) DO UPDATE SET password_hash=excluded.password_hash, password_salt=excluded.password_salt, active=1"
+).run(e2eHash, e2eSalt);
 
 const server = await new Promise((resolve) => {
   const s = app.listen(0, "127.0.0.1", () => resolve(s));
@@ -52,7 +60,7 @@ try {
     const good = await fetch(`${baseUrl}/api/admin/login`, {
       method: "POST",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ username: "admin", password: "shuddho-admin-dev" }),
+      body: JSON.stringify({ username: "admin", password: e2eAdminPassword }),
     }).then((r) => r.json());
     assert.equal(good.ok, true);
     assert.equal(good.user.role, "admin");

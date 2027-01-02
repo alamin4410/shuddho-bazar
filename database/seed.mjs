@@ -78,7 +78,7 @@ try {
   `);
 
   const bestsellerIds = new Set([1058, 1271, 159, 155, 150, 145, 140, 1053]);
-  const heroIds = new Set([1058, 38, 62, 106, 1271, 132]);
+  const heroIds = new Set([1058, 38, 106, 1271, 132, 140]);
 
   for (const p of products) {
     insertProduct.run(
@@ -167,8 +167,8 @@ try {
     INSERT INTO order_items (order_id, product_id, name, variant_label, quantity, unit_price, thumbnail)
     VALUES (?, ?, ?, ?, ?, ?, ?)
   `);
-  insertOrderItem.run("ORD-1042", 1058, "পাবনা ডেইরি বিশুদ্ধ ঘি", "৫০০ গ্রাম", 1, 560, "/images/hd/ghee-hd-1.jpg");
-  insertOrderItem.run("ORD-1042", 1271, "প্রিমিয়াম চা - 1KG", "১ কেজি", 2, 500, "/images/hd/tea-jar-1.jpg");
+  insertOrderItem.run("ORD-1042", 1058, "পাবনা ডেইরি বিশুদ্ধ ঘি", "৫০০ গ্রাম", 1, 560, "/images/hd/shuddho-ghee.jpg");
+  insertOrderItem.run("ORD-1042", 1271, "প্রিমিয়াম চা - 1KG", "১ কেজি", 2, 500, "/images/hd/shuddho-tea.jpg");
 
   const initialAdminPw =
     process.env.ADMIN_INITIAL_PASSWORD ||
