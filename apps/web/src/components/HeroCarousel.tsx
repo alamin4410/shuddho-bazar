@@ -74,21 +74,21 @@ export function HeroCarousel() {
                   className="h-full w-full object-cover object-center"
                 />
               )}
-              <div className="pointer-events-none absolute inset-0 bg-gradient-to-t from-black/45 via-transparent to-transparent" />
+              <div className="pointer-events-none absolute inset-0 bg-gradient-to-t from-black/15 via-transparent to-transparent" />
 
               <Link
                 to={`/product/${product.id}`}
-                className="absolute bottom-4 left-4 right-28 z-10 flex items-center justify-between gap-3 rounded-xl border border-white/25 bg-black/45 px-4 py-2.5 text-white backdrop-blur-sm hover:bg-black/60 sm:left-14 lg:left-20 transition-colors"
+                className="absolute bottom-3 left-3 z-10 inline-flex w-fit max-w-[calc(100%-7.75rem)] items-center gap-2.5 rounded-full border border-[#19674D]/25 bg-[#F7FBF9]/78 px-3.5 py-1.5 text-[#0D3326] shadow-sm backdrop-blur-[3px] hover:bg-white/92 sm:bottom-4 sm:left-14 sm:max-w-[340px] lg:left-20 transition-colors"
               >
                 <div className="min-w-0">
-                  <p className="text-[11px] font-medium text-white/80">
+                  <p className="text-[10px] font-semibold leading-tight text-[#19674D]">
                     {product.categories[0]}
                   </p>
-                  <p className="truncate pt-0.5 font-display text-sm font-bold leading-relaxed sm:text-base">
+                  <p className="truncate font-display text-xs font-bold leading-snug sm:text-sm">
                     {product.name}
                   </p>
                 </div>
-                <span className="shrink-0 rounded-full bg-white px-3 py-1 font-display text-xs font-bold text-forest sm:text-sm">
+                <span className="shrink-0 rounded-full bg-[#0D3B2C] px-2.5 py-0.5 font-display text-xs font-bold text-white sm:text-sm">
                   {formatBDT(product.price)}
                 </span>
               </Link>
@@ -118,18 +118,20 @@ export function HeroCarousel() {
       </div>
 
       {/* Dots */}
-      <div className="absolute right-2 top-2 z-10 flex max-w-[192px] flex-wrap items-center justify-center rounded-2xl bg-black/35 px-1 backdrop-blur-sm min-[350px]:max-w-none min-[350px]:flex-nowrap min-[350px]:rounded-full sm:right-4 sm:top-4 sm:px-2">
+      <div className="absolute right-1.5 top-1 z-10 flex max-w-[180px] flex-wrap items-center justify-end min-[350px]:max-w-none min-[350px]:flex-nowrap sm:right-3 sm:top-2">
         {Array.from({ length: totalDots }, (_, idx) => (
           <button
             key={idx}
             type="button"
             aria-label={`স্লাইড ${idx + 1}`}
             onClick={() => emblaApi?.scrollTo(idx)}
-            className="flex min-h-[44px] min-w-[44px] items-center justify-center"
+            className="flex min-h-[44px] min-w-[36px] items-center justify-center sm:min-w-[40px]"
           >
             <span
-              className={`h-1.5 rounded-full transition-all ${
-                selectedIndex === idx ? "w-5 bg-white" : "w-1.5 bg-white/60"
+              className={`h-2 rounded-full shadow-sm transition-all ${
+                selectedIndex === idx
+                  ? "w-6 bg-[#0D3B2C] ring-2 ring-white/90"
+                  : "w-2 bg-white/85 ring-1 ring-[#0D3326]/45"
               }`}
             />
           </button>
