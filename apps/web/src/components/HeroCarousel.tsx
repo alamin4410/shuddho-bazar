@@ -62,7 +62,7 @@ export function HeroCarousel() {
               />
             </div>
           )}
-          {slides.map((product) => (
+          {slides.map((product, idx) => (
             <div
               key={product.id}
               className="relative flex h-full min-w-0 flex-[0_0_100%] items-center justify-center bg-[#F4F0E6]"
@@ -71,6 +71,8 @@ export function HeroCarousel() {
                 <img
                   src={product.thumbnail}
                   alt={product.name}
+                  decoding="async"
+                  fetchPriority={idx === 0 ? "high" : "auto"}
                   className="h-full w-full object-cover object-center"
                 />
               )}

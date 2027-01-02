@@ -450,6 +450,8 @@ export default {
         res.headers.set("Cache-Control", "no-cache, must-revalidate");
       } else if (pathname.startsWith("/assets/")) {
         res.headers.set("Cache-Control", "public, max-age=31536000, immutable");
+      } else if (pathname.startsWith("/images/") || pathname.startsWith("/fonts/")) {
+        res.headers.set("Cache-Control", "public, max-age=604800, stale-while-revalidate=86400");
       }
       res.headers.set("X-Content-Type-Options", "nosniff");
       res.headers.set("Referrer-Policy", "strict-origin-when-cross-origin");
