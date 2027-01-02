@@ -78,7 +78,7 @@ export function HeroCarousel() {
 
               <Link
                 to={`/product/${product.id}`}
-                className="absolute bottom-3 left-3 z-10 inline-flex w-fit max-w-[calc(100%-7.75rem)] items-center gap-2.5 rounded-full border border-[#19674D]/25 bg-[#F7FBF9]/78 px-3.5 py-1.5 text-[#0D3326] shadow-sm backdrop-blur-[3px] hover:bg-white/92 sm:bottom-4 sm:left-14 sm:max-w-[340px] lg:left-20 transition-colors"
+                className="absolute bottom-3 left-3 z-10 inline-flex w-fit max-w-[calc(100%-7.75rem)] items-center gap-2.5 rounded-full border border-[#19674D]/25 bg-white/90 px-3.5 py-1.5 text-[#0D3326] shadow-sm backdrop-blur-sm hover:bg-white sm:bottom-4 sm:left-14 sm:max-w-[380px] lg:left-20 transition-colors"
               >
                 <div className="min-w-0">
                   <p className="text-[10px] font-semibold leading-tight text-[#19674D]">
